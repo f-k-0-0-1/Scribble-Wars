@@ -11,6 +11,8 @@ const GUNNER_SCENE: PackedScene = preload("res://scenes/GunnerEnemy.tscn")
 const HUD_FONT: Font = preload("res://fonts/EightBitDragon-anqx.ttf")
 const BUTTON_STYLE: StyleBox = preload("res://resources/button_style.tres")
 const FLOATING_DAMAGE := preload("res://scripts/floating_damage.gd")
+const ATMOSPHERE_SCRIPT := preload("res://scripts/atmosphere_controller.gd")
+const MINIMAP_SCRIPT := preload("res://scripts/minimap_hud.gd")
 
 @export_group("Level Progression")
 @export var level_number: int = 1
@@ -60,17 +62,56 @@ var _carryover_enemies_defeated: int = 0
 var _carryover_damage_taken: int = 0
 var _carryover_elapsed: float = 0.0
 var _floors_cleared: int = 0
+var _atmosphere: Node2D = null
+var _minimap: Control = null
 
 
 func _ready() -> void:
 	_offline_mode = not NetworkClient.is_connected_to_server()
 	_load_carryover_stats()
+	_setup_atmosphere()
 	_setup_overlays()
 	_setup_combat_hud()
 	_setup_wave_hud()
+	_setup_minimap_hud()
 	call_deferred("_connect_to_player")
 	if _offline_mode:
 		call_deferred("_init_offline_encounter")
+
+
+func _setup_atmosphere() -> void:
+	_atmosphere = ATMOSPHERE_SCRIPT.new()
+	_atmosphere.name = "AtmosphereController"
+	add_child(_atmosphere)
+	_atmosphere.call("setup", self, level_number)
+
+
+func _setup_minimap_hud() -> void:
+	if not is_instance_valid(hud_layer):
+		return
+	var map_panel := MINIMAP_SCRIPT.new() as Panel
+	map_panel.name = "MinimapPanel"
+	map_panel.anchor_left = 1.0
+	map_panel.anchor_right = 1.0
+	map_panel.offset_left = -215.0
+	map_panel.offset_top = 132.0
+	map_panel.offset_right = -63.0
+	map_panel.offset_bottom = 236.0
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.09, 0.12, 0.72)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.92, 0.92, 0.92, 0.75)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_right = 8
+	style.corner_radius_bottom_left = 8
+	map_panel.add_theme_stylebox_override("panel", style)
+	hud_layer.add_child(map_panel)
+	map_panel.call("setup", self)
+	_minimap = map_panel
 
 
 func _load_carryover_stats() -> void:
@@ -542,6 +583,9 @@ func _handle_wave_cleared() -> void:
 	if is_instance_valid(player):
 		_spawn_health_pickup(player.global_position + Vector2(0.0, -48.0))
 
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("play_wave_fanfare"):
+		am.call("play_wave_fanfare")
 	_show_banner("WAVE %d CLEARED!" % _current_wave, 1.6)
 	await get_tree().create_timer(1.8).timeout
 	if not is_inside_tree() or _run_finished:
@@ -554,6 +598,9 @@ func _handle_wave_cleared() -> void:
 
 func _unlock_floor_exit() -> void:
 	_exit_unlocked = true
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("play_level_clear_fanfare"):
+		am.call("play_level_clear_fanfare")
 	var player := get_tree().get_first_node_in_group("player") as Node2D
 	if is_instance_valid(player):
 		_spawn_health_pickup(player.global_position + Vector2(0.0, -48.0))
@@ -574,6 +621,8 @@ func _spawn_level_exit_deferred() -> void:
 	exit_node.global_position = spawn_pos
 	exit_node.connect("exit_entered", _on_level_exit_entered)
 	_active_exit = exit_node
+	if is_instance_valid(_atmosphere) and _atmosphere.has_method("attach_exit_beacon"):
+		_atmosphere.call("attach_exit_beacon", exit_node)
 	_update_exit_direction_hud()
 
 

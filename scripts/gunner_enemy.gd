@@ -1,15 +1,17 @@
 extends "res://scripts/enemy_base.gd"
 
 @export_group("Detection and Combat")
-@export var detection_radius: float = 380.0
-@export var shooting_range: float = 320.0
-@export var preferred_distance: float = 180.0
+@export var detection_radius: float = 440.0
+@export var shooting_range: float = 380.0
+@export var preferred_distance: float = 190.0
 @export var distance_tolerance: float = 25.0
-@export var approach_speed: float = 45.0
-@export var retreat_speed: float = 85.0
+@export var approach_speed: float = 65.0
+@export var retreat_speed: float = 95.0
+@export var strafe_speed: float = 55.0
 @export_flags_2d_physics var line_of_sight_collision_mask: int = 0xFFFFFFFF
 @export var bullet_scene: PackedScene
 @export var gun_rotation_offset_degrees: float = 0.0
+@export var burst_telegraph_time: float = 0.24
 
 @export_group("Patrol")
 @export var patrol_enabled: bool = true
@@ -35,6 +37,9 @@ var burst_cooldown_remaining: float = 0.0
 var current_animation: StringName = &""
 var uses_path_follow: bool = false
 var _missing_animation_warnings: Dictionary = {}
+var _aggro_alert_timer: float = 0.0
+var _strafe_sign: float = 1.0
+var _strafe_timer: float = 0.0
 
 @onready var body_collision_shape: CollisionShape2D = $CollisionShape2D
 @onready var gun_pivot: Node2D = $GunPivot
@@ -118,6 +123,17 @@ func _physics_process(delta: float) -> void:
 	if not _network_can_simulate() or is_dead:
 		return
 
+	if _aggro_alert_timer > 0.0:
+		_aggro_alert_timer = maxf(_aggro_alert_timer - delta, 0.0)
+	_strafe_timer -= delta
+	if _strafe_timer <= 0.0:
+		_strafe_timer = randf_range(1.2, 2.2)
+		_strafe_sign = -_strafe_sign
+
+	if update_stagger(delta):
+		is_bursting = false
+		return
+
 	if knockback_timer > 0.0:
 		_process_knockback(delta)
 		return
@@ -134,8 +150,10 @@ func _physics_process(delta: float) -> void:
 
 	if _is_valid_living_player(player):
 		player_distance = global_position.distance_to(player.global_position)
-		can_see_player = player_distance <= detection_radius and has_line_of_sight()
-		can_aim_at_player = can_see_player and player_distance <= shooting_range
+		var eff_detect := maxf(detection_radius, 520.0 if _aggro_alert_timer > 0.0 else detection_radius)
+		var eff_shoot := maxf(shooting_range, 460.0 if _aggro_alert_timer > 0.0 else shooting_range)
+		can_see_player = player_distance <= eff_detect and has_line_of_sight()
+		can_aim_at_player = can_see_player and player_distance <= eff_shoot
 
 	if uses_path_follow:
 		var should_pause_patrol: bool = (
@@ -250,13 +268,14 @@ func _update_free_movement(player_distance: float, can_see_player: bool) -> void
 		return
 
 	var direction: Vector2 = (player.global_position - global_position).normalized()
+	var perp := Vector2(-direction.y, direction.x) * (_strafe_sign * strafe_speed)
 
 	if player_distance < preferred_distance - distance_tolerance:
-		velocity = -direction * retreat_speed
+		velocity = -direction * retreat_speed + perp * 0.5
 	elif player_distance > preferred_distance + distance_tolerance:
-		velocity = direction * approach_speed
+		velocity = direction * approach_speed + perp * 0.5
 	else:
-		velocity = Vector2.ZERO
+		velocity = perp
 
 	move_and_slide()
 
@@ -292,6 +311,15 @@ func _fire_burst() -> void:
 		return
 
 	is_bursting = true
+	_aim_at_player()
+	show_telegraph_glint(Color(1.0, 0.52, 0.16, 1.0), "LOCK!")
+	if is_instance_valid(muzzle) and _is_valid_living_player(player):
+		show_aim_telegraph(muzzle.global_position, player.global_position, burst_telegraph_time, Color(1.0, 0.42, 0.15, 0.78))
+	if burst_telegraph_time > 0.0:
+		await get_tree().create_timer(burst_telegraph_time).timeout
+	if is_dead or not is_inside_tree() or is_staggered or not _can_aim_at_player():
+		is_bursting = false
+		return
 
 	var shots_to_fire: int = maxi(shots_per_burst, 1)
 	var original_speed_scale: float = animation_player.speed_scale
@@ -342,7 +370,9 @@ func _can_aim_at_player() -> bool:
 		return false
 
 	var distance_to_player: float = global_position.distance_to(player.global_position)
-	if distance_to_player > detection_radius or distance_to_player > shooting_range:
+	var eff_detect := maxf(detection_radius, 520.0 if _aggro_alert_timer > 0.0 else detection_radius)
+	var eff_shoot := maxf(shooting_range, 460.0 if _aggro_alert_timer > 0.0 else shooting_range)
+	if distance_to_player > eff_detect or distance_to_player > eff_shoot:
 		return false
 
 	return has_line_of_sight()
@@ -366,6 +396,8 @@ func _shoot_bullet() -> void:
 	bullet.set("damage", maxi(bullet_damage, 0))
 	current_scene.add_child(bullet)
 	bullet.call("launch", muzzle.global_position, player.global_position, self)
+	var shot_dir := (player.global_position - muzzle.global_position).normalized()
+	COMBAT_VFX.spawn_muzzle_flash(current_scene, muzzle.global_position, shot_dir, Color(1.0, 0.55, 0.22, 1.0))
 
 	if is_instance_valid(gun_audio_player) and gun_audio_player.stream != null:
 		gun_audio_player.play()
@@ -394,10 +426,18 @@ func take_damage(amount: int, attacker: Node2D = null) -> void:
 	if is_dead or amount <= 0:
 		return
 
-	current_health = maxi(current_health - amount, 0)
+	var dmg_info := compute_incoming_damage(amount, attacker)
+	var final_damage: int = int(dmg_info["damage"])
+	var is_crit: bool = bool(dmg_info["is_crit"])
+
+	current_health = maxi(current_health - final_damage, 0)
 	_apply_knockback(attacker)
 	_play_damage_flash()
-	_on_enemy_damaged(amount)
+	_on_enemy_damaged(final_damage, is_crit)
+
+	if _is_valid_living_player(attacker):
+		player = attacker
+		_aggro_alert_timer = 4.5
 
 	print("Gunner health: %d/%d" % [current_health, max_health])
 

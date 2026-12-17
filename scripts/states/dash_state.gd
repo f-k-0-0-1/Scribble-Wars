@@ -29,6 +29,9 @@ func enter(_previous_state_name: String, _data: Dictionary = {}) -> void:
 	player._play_dash_visuals()
 	_ghost_timer = 0.0
 	player.spawn_dash_afterimage()
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("play_dash_whoosh"):
+		am.call("play_dash_whoosh")
 
 
 func physics_update(delta: float) -> void:

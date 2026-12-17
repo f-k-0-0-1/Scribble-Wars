@@ -25,6 +25,36 @@ func _ready() -> void:
 	resume_button.pressed.connect(_on_resume_pressed)
 	restart_button.pressed.connect(_on_restart_pressed)
 	menu_button.pressed.connect(_on_menu_pressed)
+	_setup_dev_button()
+
+
+func _setup_dev_button() -> void:
+	var panel := get_node_or_null("Backdrop/Panel") as Control
+	var vbox := get_node_or_null("Backdrop/Panel/VBox") as VBoxContainer
+	if panel == null or vbox == null:
+		return
+	panel.offset_top = -222.0
+	panel.offset_bottom = 222.0
+	vbox.add_theme_constant_override("separation", 12)
+	var dev_btn := Button.new()
+	dev_btn.name = "DevModButton"
+	dev_btn.text = "DEV MOD MENU"
+	dev_btn.custom_minimum_size = Vector2(0.0, 36.0)
+	dev_btn.focus_mode = Control.FOCUS_NONE
+	dev_btn.add_theme_font_size_override("font_size", 14)
+	dev_btn.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15, 1))
+	var btn_style := preload("res://resources/button_style.tres")
+	dev_btn.add_theme_stylebox_override("normal", btn_style)
+	dev_btn.add_theme_stylebox_override("pressed", btn_style)
+	dev_btn.add_theme_stylebox_override("hover", btn_style)
+	dev_btn.add_theme_stylebox_override("focus", btn_style)
+	dev_btn.pressed.connect(func() -> void:
+		AudioManager.play_button_click()
+		var mm := get_node_or_null("/root/ModMenu")
+		if mm != null and mm.has_method("open_code_or_menu"):
+			mm.call("open_code_or_menu")
+	)
+	vbox.add_child(dev_btn)
 
 
 func open_menu(pause_tree: bool = true) -> void:

@@ -1,5 +1,7 @@
 extends Area2D
 
+const COMBAT_VFX := preload("res://scripts/combat_vfx.gd")
+
 @export var speed: float = 640.0
 @export var damage: int = 24
 @export var lifetime: float = 3.5
@@ -8,10 +10,12 @@ extends Area2D
 var direction: Vector2 = Vector2.RIGHT
 var shooter: Node2D
 var has_hit: bool = false
+var _trail: Line2D = null
 
 
 func _ready() -> void:
 	add_to_group("player_projectiles")
+	_trail = COMBAT_VFX.create_trail(self, Color(0.75, 1.0, 0.8, 0.55), 4.0)
 	if not body_entered.is_connected(_on_body_entered):
 		body_entered.connect(_on_body_entered)
 
@@ -33,6 +37,7 @@ func _physics_process(delta: float) -> void:
 	if has_hit:
 		return
 	global_position += direction * speed * delta
+	COMBAT_VFX.update_trail(_trail, global_position, 8)
 
 
 func _on_body_entered(body: Node2D) -> void:

@@ -37,6 +37,12 @@ var original_path: Path2D
 var patrol_direction: float = 1.0
 var patrol_active: bool = true
 
+var is_staggered: bool = false
+var _stagger_timer: float = 0.0
+var _stagger_tween: Tween = null
+var _base_body_scale: Vector2 = Vector2.ONE
+var _squash_tween: Tween = null
+
 var _health_bar_anchor: Node2D
 var _health_bar: ProgressBar
 
@@ -65,6 +71,10 @@ func _get_network_client() -> Node:
 
 
 func _network_can_simulate() -> bool:
+	if is_inside_tree():
+		var mm := get_node_or_null("/root/ModMenu")
+		if mm != null and bool(mm.get("ai_freeze")):
+			return false
 	var network_client := _get_network_client()
 	if network_client == null or not bool(network_client.call("is_connected_to_server")):
 		return true
@@ -147,19 +157,115 @@ func _update_health_bar_transform() -> void:
 	_health_bar.value = current_health
 
 
-func _on_enemy_damaged(amount: int) -> void:
+func _on_enemy_damaged(amount: int, is_crit: bool = false) -> void:
 	_update_health_bar_transform()
+	_play_hit_squash()
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if audio_manager != null and audio_manager.has_method("play_enemy_hit"):
+		audio_manager.call("play_enemy_hit", is_crit)
 	var scene := get_tree().current_scene
 	if scene != null and amount > 0:
-		var color := Color(1.0, 0.55, 0.15, 1.0) if amount >= 30 else Color(1.0, 0.92, 0.35, 1.0)
-		var size := 20 if amount >= 30 else 16
-		FLOATING_DAMAGE.spawn(scene, global_position, str(amount), color, size)
+		var color := Color(1.0, 0.35, 0.1, 1.0) if (is_crit or amount >= 30) else Color(1.0, 0.92, 0.35, 1.0)
+		var size := 21 if (is_crit or amount >= 30) else 16
+		var txt := "%d!" % amount if is_crit else str(amount)
+		FLOATING_DAMAGE.spawn(scene, global_position, txt, color, size)
+
+
+func compute_incoming_damage(raw_amount: int, attacker: Node2D) -> Dictionary:
+	var final_dmg := maxi(raw_amount, 0)
+	var is_crit := false
+	if is_staggered and final_dmg > 0:
+		final_dmg = roundi(float(final_dmg) * 1.35)
+		is_crit = true
+	if is_instance_valid(attacker) and attacker.has_method("consume_counter_empower"):
+		if bool(attacker.call("consume_counter_empower")):
+			final_dmg = roundi(float(final_dmg) * 1.4)
+			is_crit = true
+	if is_inside_tree() and final_dmg > 0:
+		var mm := get_node_or_null("/root/ModMenu")
+		if mm != null:
+			if bool(mm.get("one_hit_kill")):
+				return {"damage": 99999, "is_crit": true}
+			var mult := float(mm.get("damage_mult"))
+			if absf(mult - 1.0) > 0.01:
+				final_dmg = maxi(roundi(float(final_dmg) * mult), 1)
+				if mult > 1.0:
+					is_crit = true
+	return {"damage": final_dmg, "is_crit": is_crit}
+
+
+func apply_stagger(duration: float = 1.1) -> void:
+	if is_dead or duration <= 0.0:
+		return
+	is_staggered = true
+	_stagger_timer = maxf(_stagger_timer, duration)
+	if is_instance_valid(_health_bar):
+		_health_bar.modulate = Color(1.0, 0.85, 0.35, 1.0)
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene != null:
+		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -24.0), "STAGGER!", Color(1.0, 0.85, 0.25, 1.0), 17)
+		COMBAT_VFX.spawn_hit_sparks(scene, global_position, Vector2.UP, Color(1.0, 0.88, 0.35, 1.0), 7, 0.36)
+	if is_instance_valid(body_sprite):
+		if _stagger_tween != null and _stagger_tween.is_valid():
+			_stagger_tween.kill()
+		_stagger_tween = create_tween().set_loops()
+		_stagger_tween.tween_property(body_sprite, "modulate", Color(1.0, 0.82, 0.42, 1.0), 0.14)
+		_stagger_tween.tween_property(body_sprite, "modulate", Color.WHITE, 0.14)
+
+
+func update_stagger(delta: float) -> bool:
+	if not is_staggered:
+		return false
+	_stagger_timer = maxf(_stagger_timer - delta, 0.0)
+	velocity = knockback_velocity if knockback_timer > 0.0 else Vector2.ZERO
+	if knockback_timer > 0.0:
+		_process_standard_knockback(delta)
+	if _stagger_timer <= 0.0:
+		_end_stagger()
+	return true
+
+
+func _end_stagger() -> void:
+	is_staggered = false
+	_stagger_timer = 0.0
+	if _stagger_tween != null and _stagger_tween.is_valid():
+		_stagger_tween.kill()
+	if is_instance_valid(body_sprite):
+		body_sprite.modulate = Color.WHITE
+	if is_instance_valid(_health_bar):
+		_health_bar.modulate = Color.WHITE
+
+
+func show_telegraph_glint(color: Color = Color(1.0, 0.28, 0.2, 1.0), text: String = "!") -> void:
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene != null:
+		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -28.0), text, color, 20)
+		COMBAT_VFX.spawn_hit_sparks(scene, global_position + Vector2(0.0, -18.0), Vector2.UP, color, 4, 0.22)
+
+
+func show_aim_telegraph(origin: Vector2, target_pos: Vector2, duration: float = 0.26, color: Color = Color(1.0, 0.22, 0.18, 0.78)) -> void:
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene == null:
+		return
+	var line := Line2D.new()
+	line.top_level = true
+	line.z_index = 120
+	line.width = 4.0
+	line.default_color = color
+	line.add_point(origin)
+	line.add_point(target_pos)
+	scene.add_child(line)
+	var tw := line.create_tween().set_parallel(true)
+	tw.tween_property(line, "width", 1.2, maxf(duration, 0.05))
+	tw.tween_property(line, "default_color:a", 0.05, maxf(duration, 0.05))
+	tw.chain().tween_callback(line.queue_free)
 
 
 func on_parried_by_shield(parrier: Node2D) -> void:
 	if is_dead:
 		return
-	_apply_knockback(parrier, 1.6)
+	_apply_knockback(parrier, 1.75)
+	apply_stagger(1.2)
 
 
 func _is_valid_living_player(candidate: Node) -> bool:
@@ -274,6 +380,7 @@ func _setup_damage_shader() -> void:
 	if body_sprite == null:
 		push_warning("%s: BodySprite not found at '%s'." % [name, str(body_sprite_path)])
 		return
+	_base_body_scale = body_sprite.scale
 
 	var shader_material := body_sprite.material as ShaderMaterial
 	if shader_material == null:
@@ -283,6 +390,16 @@ func _setup_damage_shader() -> void:
 	# Duplicate the material so each enemy flashes independently.
 	body_sprite.material = shader_material.duplicate()
 	(body_sprite.material as ShaderMaterial).set_shader_parameter("damage_flash", 0.0)
+
+
+func _play_hit_squash() -> void:
+	if not is_instance_valid(body_sprite):
+		return
+	if _squash_tween != null and _squash_tween.is_valid():
+		_squash_tween.kill()
+	body_sprite.scale = Vector2(_base_body_scale.x * 1.18, _base_body_scale.y * 0.82)
+	_squash_tween = create_tween()
+	_squash_tween.tween_property(body_sprite, "scale", _base_body_scale, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func play_remote_damage_flash() -> void:
@@ -383,10 +500,29 @@ func _notify_network_death() -> void:
 
 
 func _on_enemy_died() -> void:
+	_end_stagger()
 	_notify_network_death()
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if audio_manager != null and audio_manager.has_method("play_enemy_death"):
+		audio_manager.call("play_enemy_death")
 	if is_instance_valid(_health_bar_anchor):
 		_health_bar_anchor.visible = false
 	var scene := get_tree().current_scene if is_inside_tree() else null
 	if scene != null:
-		COMBAT_VFX.spawn_hit_sparks(scene, global_position, Vector2.UP, Color(1.0, 0.45, 0.22, 1.0), 9, 0.46)
+		COMBAT_VFX.spawn_hit_sparks(scene, global_position, Vector2.UP, Color(1.0, 0.45, 0.22, 1.0), 10, 0.48)
+		if is_instance_valid(body_sprite) and body_sprite.texture != null:
+			var corpse := Sprite2D.new()
+			corpse.texture = body_sprite.texture
+			corpse.top_level = true
+			corpse.global_position = body_sprite.global_position
+			corpse.global_rotation = body_sprite.global_rotation
+			corpse.global_scale = body_sprite.global_scale
+			corpse.modulate = Color(1.0, 0.55, 0.45, 0.9)
+			corpse.z_index = 60
+			scene.add_child(corpse)
+			var tw := corpse.create_tween().set_parallel(true)
+			tw.tween_property(corpse, "scale", corpse.global_scale * 0.2, 0.2)
+			tw.tween_property(corpse, "rotation", corpse.global_rotation + 0.8, 0.2)
+			tw.tween_property(corpse, "modulate:a", 0.0, 0.2)
+			tw.chain().tween_callback(corpse.queue_free)
 	enemy_defeated.emit(self)

@@ -171,8 +171,8 @@ func set_attack_weapon_visual(
 	_punch_attack_button(Vector2(1.22, 1.22))
 
 
-func set_attack_ready_visual(ready: bool) -> void:
-	_attack_ready = ready
+func set_attack_ready_visual(is_ready: bool) -> void:
+	_attack_ready = is_ready
 	_apply_attack_button_modulate()
 
 

@@ -68,6 +68,8 @@ func try_block_melee_attack(attacker: Node2D) -> bool:
 	if is_parry:
 		attack_parried.emit(attacker)
 		_spawn_feedback("PARRY!", Color(0.35, 0.9, 1.0, 1.0), 20)
+		if is_instance_valid(owner_actor) and owner_actor.has_method("grant_counter_empower"):
+			owner_actor.call("grant_counter_empower", 2.8)
 		var scene := get_tree().current_scene
 		if scene != null:
 			COMBAT_VFX.spawn_hit_sparks(scene, global_position, shield_forward, Color(0.35, 0.95, 1.0, 1.0), 10, 0.48)
@@ -99,6 +101,8 @@ func _on_shield_area_entered(area: Area2D) -> void:
 	if is_parry and area.has_method("reflect_by_shield"):
 		area.call("reflect_by_shield", owner_actor)
 		_spawn_feedback("PARRY!", Color(0.35, 0.9, 1.0, 1.0), 20)
+		if is_instance_valid(owner_actor) and owner_actor.has_method("grant_counter_empower"):
+			owner_actor.call("grant_counter_empower", 2.8)
 		var scene := get_tree().current_scene
 		if scene != null:
 			COMBAT_VFX.spawn_hit_sparks(scene, global_position, (area.global_position - global_position).normalized(), Color(0.35, 0.95, 1.0, 1.0), 9, 0.42)
@@ -135,6 +139,9 @@ func _spawn_feedback(text: String, color: Color, size: int) -> void:
 
 
 func _play_block_impact(is_parry: bool = false) -> void:
+	var am := get_node_or_null("/root/AudioManager")
+	if is_parry and am != null and am.has_method("play_parry_chime"):
+		am.call("play_parry_chime")
 	if AudioManager.shield_impact_player != null and AudioManager.shield_impact_player.stream != null:
 		AudioManager.shield_impact_player.pitch_scale = 1.32 if is_parry else randf_range(0.95, 1.05)
 		AudioManager.shield_impact_player.play()

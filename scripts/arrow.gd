@@ -1,6 +1,8 @@
 
 extends Area2D
 
+const COMBAT_VFX := preload("res://scripts/combat_vfx.gd")
+
 @export var speed: float = 450.0
 @export var damage: int = 10
 @export var reflected_damage: int = 30
@@ -115,11 +117,14 @@ func _on_body_entered(body: Node2D) -> void:
 	if valid_shooter != null and body == valid_shooter:
 		return
 
+	var scene := get_tree().current_scene
 	if is_reflected:
 		if body.is_in_group("enemy"):
 			has_hit = true
 			if body.has_method("take_damage"):
 				body.take_damage(reflected_damage, valid_shooter)
+			if scene != null:
+				COMBAT_VFX.spawn_hit_sparks(scene, global_position, -direction, Color(0.45, 0.95, 1.0, 1.0), 8, 0.36)
 			queue_free()
 			return
 	elif body.is_in_group("player"):
@@ -134,4 +139,6 @@ func _on_body_entered(body: Node2D) -> void:
 	# Destroy the arrow when it hits a solid wall.
 	if body is StaticBody2D or body is TileMapLayer:
 		has_hit = true
+		if scene != null:
+			COMBAT_VFX.spawn_hit_sparks(scene, global_position, -direction, Color(0.95, 0.85, 0.6, 0.85), 4, 0.18)
 		queue_free()

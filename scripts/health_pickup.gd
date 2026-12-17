@@ -39,6 +39,8 @@ func _on_body_entered(body: Node2D) -> void:
 	if body.has_method("heal"):
 		body.call("heal", heal_amount)
 	var audio_manager := get_node_or_null("/root/AudioManager")
-	if audio_manager != null and audio_manager.has_method("play_button_click"):
+	if audio_manager != null and audio_manager.has_method("play_heal_chime"):
+		audio_manager.call("play_heal_chime")
+	elif audio_manager != null and audio_manager.has_method("play_button_click"):
 		audio_manager.call("play_button_click")
 	queue_free()

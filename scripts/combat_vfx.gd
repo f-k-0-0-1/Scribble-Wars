@@ -22,7 +22,12 @@ static func hitstop(tree: SceneTree, duration: float = 0.04, scale: float = 0.12
 static func _restore_hitstop_async(tree: SceneTree, duration: float, token: int) -> void:
 	await tree.create_timer(duration, true, false, true).timeout
 	if _hitstop_token == token:
-		Engine.time_scale = 1.0
+		var target_scale := 1.0
+		if is_instance_valid(tree) and tree.root != null:
+			var mm := tree.root.get_node_or_null("ModMenu")
+			if mm != null and mm.has_method("get_target_time_scale"):
+				target_scale = float(mm.call("get_target_time_scale"))
+		Engine.time_scale = target_scale
 
 
 static func _get_blast_tex() -> Texture2D:
@@ -149,3 +154,78 @@ static func spawn_dash_ghost(
 	var tw := ghost.create_tween()
 	tw.tween_property(ghost, "modulate:a", 0.0, 0.22)
 	tw.tween_callback(ghost.queue_free)
+
+
+static func create_trail(parent: Node, color: Color = Color(0.5, 0.95, 1.0, 0.65), width: float = 5.0) -> Line2D:
+	if not is_instance_valid(parent):
+		return null
+	var line := Line2D.new()
+	line.top_level = true
+	line.z_index = 90
+	line.width = width
+	line.default_color = color
+	line.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	line.end_cap_mode = Line2D.LINE_CAP_ROUND
+	parent.add_child(line)
+	return line
+
+
+static func update_trail(line: Line2D, world_pos: Vector2, max_points: int = 8) -> void:
+	if not is_instance_valid(line):
+		return
+	line.add_point(world_pos)
+	while line.get_point_count() > max_points:
+		line.remove_point(0)
+
+
+static func spawn_slash_arc(
+	parent: Node,
+	world_pos: Vector2,
+	direction: Vector2,
+	color: Color = Color(1.0, 0.96, 0.82, 0.72),
+	radius: float = 54.0,
+	arc_span_deg: float = 110.0
+) -> void:
+	if not is_instance_valid(parent) or not parent.is_inside_tree():
+		return
+	var dir := direction.normalized() if direction.length_squared() > 0.001 else Vector2.RIGHT
+	var base_angle := dir.angle()
+	var half_span := deg_to_rad(arc_span_deg * 0.5)
+	var arc := Line2D.new()
+	arc.top_level = true
+	arc.z_index = 135
+	arc.width = 9.0
+	arc.default_color = color
+	arc.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	arc.end_cap_mode = Line2D.LINE_CAP_ROUND
+	for i in range(9):
+		var frac := float(i) / 8.0
+		var ang := lerpf(base_angle - half_span, base_angle + half_span, frac)
+		arc.add_point(world_pos + Vector2.RIGHT.rotated(ang) * radius)
+	parent.add_child(arc)
+	var tw := arc.create_tween().set_parallel(true)
+	tw.tween_property(arc, "width", 1.5, 0.14)
+	tw.tween_property(arc, "default_color:a", 0.0, 0.14)
+	tw.chain().tween_callback(arc.queue_free)
+
+
+static func spawn_footstep_dust(
+	parent: Node,
+	world_pos: Vector2,
+	color: Color = Color(0.85, 0.84, 0.78, 0.48)
+) -> void:
+	if not is_instance_valid(parent) or not parent.is_inside_tree():
+		return
+	var puff := Polygon2D.new()
+	puff.polygon = PackedVector2Array([
+		Vector2(-4, -3), Vector2(3, -5), Vector2(5, 2), Vector2(-2, 4)
+	])
+	puff.color = color
+	puff.top_level = true
+	puff.global_position = world_pos + Vector2(randf_range(-6.0, 6.0), randf_range(12.0, 20.0))
+	puff.z_index = 45
+	parent.add_child(puff)
+	var tw := puff.create_tween().set_parallel(true)
+	tw.tween_property(puff, "scale", Vector2(1.8, 1.8), 0.24)
+	tw.tween_property(puff, "modulate:a", 0.0, 0.24)
+	tw.chain().tween_callback(puff.queue_free)

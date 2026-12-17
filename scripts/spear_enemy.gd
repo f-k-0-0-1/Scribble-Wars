@@ -14,19 +14,21 @@ enum EnemyState {
 
 @export_group("Movement")
 @export var patrol_speed: float = 45.0
-@export var chase_speed: float = 90.0
+@export var chase_speed: float = 125.0
+@export var strafe_speed: float = 34.0
 @export var patrol_enabled: bool = true
 @export var rotation_offset_degrees: float = 150.0
 @export var body_collision_radius: float = 20.0
 
 @export_group("Combat")
-@export var attack_range: float = 50.0
+@export var attack_range: float = 58.0
 @export var attack_separation_distance: float = 0.0
-@export var attack_damage: int = 10
-@export var attack_cooldown: float = 1.0
-@export var attack_windup: float = 0.25
-@export var attack_active_time: float = 0.15
-@export var attack_recovery: float = 0.20
+@export var attack_damage: int = 12
+@export var attack_cooldown: float = 0.95
+@export var attack_windup: float = 0.34
+@export var attack_active_time: float = 0.18
+@export var attack_recovery: float = 0.22
+@export var attack_lunge_speed: float = 220.0
 
 @export_group("Animations")
 @export var idle_animation: StringName = &"idle"
@@ -46,6 +48,9 @@ var attack_in_progress: bool = false
 var attack_hit_targets: Array[Node2D] = []
 var blocked_this_attack: bool = false
 var returning_to_patrol: bool = false
+var _strafe_phase: float = 0.0
+var _lunge_active: bool = false
+var _lunge_dir: Vector2 = Vector2.RIGHT
 
 @onready var enemy_collision_shape: CollisionShape2D = $CollisionShape2D
 @onready var weapon_pivot: Node2D = $WeaponPivot
@@ -120,10 +125,18 @@ func _ready() -> void:
 		detection_range.body_exited.connect(_on_detection_body_exited)
 
 	_play_animation(idle_animation)
+	_strafe_phase = randf() * TAU
 
 
 func _physics_process(delta: float) -> void:
 	if not _network_can_simulate() or is_dead or state == EnemyState.DEAD:
+		return
+
+	if update_stagger(delta):
+		if attack_in_progress:
+			_finish_attack_early()
+			state = EnemyState.CHASE
+			_reset_attack_cooldown()
 		return
 
 	if knockback_timer > 0.0:
@@ -171,7 +184,11 @@ func _physics_process(delta: float) -> void:
 				_lose_player()
 				return
 
-			_maintain_attack_separation()
+			if _lunge_active:
+				velocity = _lunge_dir * attack_lunge_speed
+				move_and_slide()
+			else:
+				_maintain_attack_separation()
 			if spear_hitbox.monitoring and not blocked_this_attack:
 				for area in spear_hitbox.get_overlapping_areas():
 					_handle_shield_collision(area)
@@ -225,12 +242,19 @@ func _begin_chase() -> void:
 	state = EnemyState.CHASE
 	velocity = Vector2.ZERO
 
-	if is_instance_valid(patrol_follower):
+	if is_instance_valid(patrol_follower) and get_parent() == patrol_follower:
+		call_deferred("_reparent_for_chase")
+
+	_play_animation(move_animation)
+
+
+func _reparent_for_chase() -> void:
+	if is_dead or state == EnemyState.PATROL or not is_inside_tree():
+		return
+	if is_instance_valid(patrol_follower) and get_parent() == patrol_follower:
 		var current_scene := get_tree().current_scene
 		if current_scene != null:
 			reparent(current_scene, true)
-
-	_play_animation(move_animation)
 
 
 func _chase_player(delta: float) -> void:
@@ -245,13 +269,15 @@ func _chase_player(delta: float) -> void:
 
 	var direction := offset / distance
 	_face_direction(direction)
+	_strafe_phase += delta * 2.4
+	var perp := Vector2(-direction.y, direction.x) * sin(_strafe_phase) * strafe_speed
 
 	var distance_to_move := maxf(distance - _minimum_player_separation(), 0.0)
 	var step_speed := minf(
 		maxf(chase_speed, 0.0),
 		distance_to_move / maxf(delta, 0.001)
 	)
-	velocity = direction * step_speed
+	velocity = direction * step_speed + (perp if distance > attack_range * 1.15 else Vector2.ZERO)
 	move_and_slide()
 
 	_play_animation(move_animation)
@@ -345,9 +371,12 @@ func _start_attack() -> void:
 	velocity = Vector2.ZERO
 
 	if is_instance_valid(player):
-		_face_direction(player.global_position - global_position)
+		_lunge_dir = (player.global_position - global_position).normalized()
+		_face_direction(_lunge_dir)
 
+	_lunge_active = false
 	_maintain_attack_separation()
+	show_telegraph_glint(Color(1.0, 0.38, 0.2, 1.0), "!")
 	_play_animation(attack_animation)
 
 	if attack_audio.stream != null:
@@ -355,7 +384,7 @@ func _start_attack() -> void:
 
 	await get_tree().create_timer(attack_windup).timeout
 
-	if not is_inside_tree() or is_dead or blocked_this_attack:
+	if not is_inside_tree() or is_dead or blocked_this_attack or is_staggered:
 		_finish_attack_early()
 		return
 
@@ -365,12 +394,14 @@ func _start_attack() -> void:
 			_lose_player()
 		return
 
-	_maintain_attack_separation()
+	_lunge_dir = (player.global_position - global_position).normalized()
+	_face_direction(_lunge_dir)
+	_lunge_active = true
 	spear_hitbox.set_deferred("monitoring", true)
 
 	await get_tree().physics_frame
 
-	if not is_inside_tree() or is_dead or blocked_this_attack:
+	if not is_inside_tree() or is_dead or blocked_this_attack or is_staggered:
 		_finish_attack_early()
 		return
 
@@ -389,10 +420,11 @@ func _start_attack() -> void:
 
 	await get_tree().create_timer(attack_active_time).timeout
 
-	if not is_inside_tree() or is_dead or blocked_this_attack:
+	if not is_inside_tree() or is_dead or blocked_this_attack or is_staggered:
 		_finish_attack_early()
 		return
 
+	_lunge_active = false
 	spear_hitbox.set_deferred("monitoring", false)
 
 	await get_tree().create_timer(attack_recovery).timeout
@@ -409,6 +441,7 @@ func _start_attack() -> void:
 
 
 func _finish_attack_early() -> void:
+	_lunge_active = false
 	spear_hitbox.set_deferred("monitoring", false)
 	attack_in_progress = false
 	weapon_pivot.position = Vector2.ZERO
@@ -465,6 +498,17 @@ func on_blocked_by_shield(shield: Node2D) -> void:
 	state = EnemyState.CHASE
 	_play_animation(move_animation)
 	_reset_attack_cooldown()
+
+
+func on_parried_by_shield(parrier: Node2D) -> void:
+	if is_dead:
+		return
+	blocked_this_attack = true
+	spear_hitbox.set_deferred("monitoring", false)
+	_finish_attack_early()
+	state = EnemyState.CHASE
+	_reset_attack_cooldown()
+	super.on_parried_by_shield(parrier)
 
 
 func _apply_block_knockback(source: Node2D) -> void:
@@ -540,15 +584,24 @@ func take_damage(amount: int, attacker: Node2D = null) -> void:
 	if is_dead or amount <= 0:
 		return
 
-	current_health = maxi(current_health - amount, 0)
+	var dmg_info := compute_incoming_damage(amount, attacker)
+	var final_damage: int = int(dmg_info["damage"])
+	var is_crit: bool = bool(dmg_info["is_crit"])
+
+	current_health = maxi(current_health - final_damage, 0)
 	_apply_knockback(attacker)
 	_play_damage_flash()
-	_on_enemy_damaged(amount)
+	_on_enemy_damaged(final_damage, is_crit)
 
 	print("Spear enemy health: ", current_health, "/", max_health)
 
 	if current_health <= 0:
 		_die()
+		return
+
+	if state == EnemyState.PATROL and _is_valid_living_player(attacker):
+		player = attacker
+		_begin_chase()
 
 
 func _die() -> void:

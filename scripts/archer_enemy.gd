@@ -1,11 +1,12 @@
 extends "res://scripts/enemy_base.gd"
 
 @export_group("Detection and Combat")
-@export var detection_radius: float = 350.0
-@export var fire_interval: float = 1.5
-@export var minimum_shoot_distance: float = 80.0
+@export var detection_radius: float = 420.0
+@export var fire_interval: float = 1.4
+@export var minimum_shoot_distance: float = 65.0
 @export var bow_rotation_offset_degrees: float = 115.0
 @export var arrow_scene: PackedScene
+@export var lead_aim_factor: float = 0.22
 
 @export_flags_2d_physics var line_of_sight_collision_mask: int = 1
 
@@ -30,6 +31,7 @@ var shot_cooldown_running: bool = false
 
 var is_shooting: bool = false
 var current_movement_animation: StringName = &""
+var _aggro_alert_timer: float = 0.0
 
 @onready var bow_pivot: Node2D = $BowPivot
 @onready var arrow_spawn: Marker2D = $BowPivot/Marker2D
@@ -98,6 +100,14 @@ func _physics_process(delta: float) -> void:
 	if not _network_can_simulate() or is_dead:
 		return
 
+	if _aggro_alert_timer > 0.0:
+		_aggro_alert_timer = maxf(_aggro_alert_timer - delta, 0.0)
+
+	if update_stagger(delta):
+		shot_pending = false
+		is_shooting = false
+		return
+
 	if knockback_timer > 0.0:
 		_process_standard_knockback(delta)
 		return
@@ -109,8 +119,8 @@ func _physics_process(delta: float) -> void:
 
 	if is_instance_valid(player):
 		player_in_range = (
-			global_position.distance_to(player.global_position)
-			<= detection_radius
+			_aggro_alert_timer > 0.0
+			or global_position.distance_to(player.global_position) <= detection_radius
 		)
 	else:
 		player_in_range = false
@@ -244,7 +254,12 @@ func shoot_arrow() -> void:
 	is_shooting = true
 	current_movement_animation = &""
 
-	shot_target_position = player.global_position
+	var lead_offset := Vector2.ZERO
+	if player is CharacterBody2D:
+		lead_offset = (player as CharacterBody2D).velocity * lead_aim_factor
+	shot_target_position = player.global_position + lead_offset
+	if is_instance_valid(arrow_spawn):
+		show_aim_telegraph(arrow_spawn.global_position, shot_target_position, 0.28, Color(0.95, 0.25, 0.2, 0.72))
 
 	bow_with_arrow.visible = true
 	bow_without_arrow.visible = false
@@ -286,6 +301,8 @@ func _release_arrow() -> void:
 		shot_target_position,
 		self
 	)
+	var dir := (shot_target_position - arrow_spawn.global_position).normalized()
+	COMBAT_VFX.spawn_hit_sparks(current_scene, arrow_spawn.global_position, dir, Color(1.0, 0.85, 0.55, 0.9), 4, 0.2)
 
 
 func _on_animation_finished(animation_name: StringName) -> void:
@@ -325,10 +342,19 @@ func take_damage(amount: int, attacker: Node2D = null) -> void:
 	if is_dead or amount <= 0:
 		return
 
-	current_health = maxi(current_health - amount, 0)
+	var dmg_info := compute_incoming_damage(amount, attacker)
+	var final_damage: int = int(dmg_info["damage"])
+	var is_crit: bool = bool(dmg_info["is_crit"])
+
+	current_health = maxi(current_health - final_damage, 0)
 	_apply_knockback(attacker)
 	_play_damage_flash()
-	_on_enemy_damaged(amount)
+	_on_enemy_damaged(final_damage, is_crit)
+
+	if _is_valid_living_player(attacker):
+		player = attacker
+		player_in_range = true
+		_aggro_alert_timer = 4.5
 
 	print("Archer health: ", current_health, "/", max_health)
 

@@ -1,6 +1,7 @@
 extends StaticBody2D
 
 const FLOATING_DAMAGE := preload("res://scripts/floating_damage.gd")
+const COMBAT_VFX := preload("res://scripts/combat_vfx.gd")
 const HEALTH_PICKUP_SCENE: PackedScene = preload("res://scenes/health_pickup.tscn")
 
 @export var max_health: int = 30
@@ -48,6 +49,12 @@ func _shatter() -> void:
 	is_broken = true
 	set_deferred("collision_layer", 0)
 	set_deferred("collision_mask", 0)
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if audio_manager != null and audio_manager.has_method("play_crate_break"):
+		audio_manager.call("play_crate_break")
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene != null:
+		COMBAT_VFX.spawn_hit_sparks(scene, global_position, Vector2.UP, Color(0.85, 0.65, 0.38, 1.0), 8, 0.38)
 
 	if randf() <= drop_health_chance:
 		call_deferred("_spawn_drop_deferred")

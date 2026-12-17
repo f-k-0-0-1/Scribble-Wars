@@ -61,6 +61,8 @@ func change_scene(scene_path: String) -> void:
 	if is_transitioning:
 		return
 
+	get_tree().paused = false
+
 	if not ResourceLoader.exists(scene_path):
 		push_error("Destination scene not found: " + scene_path)
 		return

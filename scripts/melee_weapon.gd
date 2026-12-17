@@ -43,6 +43,19 @@ func set_combo_step(step: int) -> void:
 func begin_damage() -> void:
 	hit_targets.clear()
 	hitbox.set_deferred("monitoring", true)
+	var wielder := _get_wielder()
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if is_instance_valid(wielder) and scene != null:
+		var facing: Variant = wielder.get("facing_direction")
+		var dir: Vector2 = facing if facing is Vector2 else Vector2.RIGHT
+		var arc_color := (
+			Color(1.0, 0.65, 0.25, 0.78)
+			if current_combo_step >= 3
+			else Color(0.95, 0.96, 1.0, 0.62)
+		)
+		var rad := 62.0 if item_name == "Spear" else 52.0
+		var span := 55.0 if item_name == "Spear" else 115.0
+		COMBAT_VFX.spawn_slash_arc(scene, wielder.global_position, dir, arc_color, rad, span)
 
 
 func end_damage() -> void:

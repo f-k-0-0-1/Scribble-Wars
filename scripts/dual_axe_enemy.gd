@@ -14,20 +14,21 @@ enum EnemyState {
 
 @export_group("Movement")
 @export var patrol_speed: float = 45.0
-@export var chase_speed: float = 85.0
+@export var chase_speed: float = 118.0
 @export var patrol_enabled: bool = true
 @export var rotation_offset_degrees: float = 0.0
 @export var body_collision_radius: float = 22.0
 
 @export_group("Combat")
-@export var attack_range: float = 65.0
+@export var attack_range: float = 72.0
 @export var attack_damage: int = 35
-@export var attack_cooldown: float = 1.2
-@export var attack_windup: float = 0.1
+@export var attack_cooldown: float = 1.15
+@export var attack_windup: float = 0.34
 @export var attack_active_time: float = 0.75
-@export var attack_recovery: float = 0.15
+@export var attack_recovery: float = 0.22
 @export var attack_animation_repeats: int = 1
-@export var thrust_distance: float = 45.0
+@export var thrust_distance: float = 65.0
+@export var spin_chase_speed: float = 105.0
 @export var attack_separation_distance: float = 5.0
 
 @export_group("Spin Damage")
@@ -149,6 +150,11 @@ func _physics_process(delta: float) -> void:
 	if not _network_can_simulate() or is_dead or state == EnemyState.DEAD:
 		return
 
+	if update_stagger(delta):
+		if attack_in_progress:
+			_finish_attack()
+		return
+
 	if knockback_timer > 0.0:
 		_process_standard_knockback(delta)
 		return
@@ -197,6 +203,11 @@ func _physics_process(delta: float) -> void:
 			if attack_thrust_velocity != 0.0:
 				velocity = attack_direction * attack_thrust_velocity
 				move_and_slide()
+			elif attack_phase == 1 and _is_valid_living_player(player):
+				var pursuit := player.global_position - global_position
+				if pursuit.length() > _minimum_player_separation():
+					velocity = pursuit.normalized() * spin_chase_speed
+					move_and_slide()
 			else:
 				velocity = Vector2.ZERO
 
@@ -246,12 +257,19 @@ func _begin_chase() -> void:
 	state = EnemyState.CHASE
 	velocity = Vector2.ZERO
 
-	if is_instance_valid(patrol_follower):
+	if is_instance_valid(patrol_follower) and get_parent() == patrol_follower:
+		call_deferred("_reparent_for_chase")
+
+	_play_animation(move_animation)
+
+
+func _reparent_for_chase() -> void:
+	if is_dead or state == EnemyState.PATROL or not is_inside_tree():
+		return
+	if is_instance_valid(patrol_follower) and get_parent() == patrol_follower:
 		var current_scene := get_tree().current_scene
 		if current_scene != null:
 			reparent(current_scene, true)
-
-	_play_animation(move_animation)
 
 
 func _chase_player(delta: float) -> void:
@@ -403,6 +421,7 @@ func _start_attack() -> void:
 
 	body_pivot.position = Vector2.ZERO
 	body_pivot.rotation = 0.0
+	show_telegraph_glint(Color(1.0, 0.25, 0.15, 1.0), "SPIN!")
 
 	attack_hitbox.set_deferred("monitoring", false)
 	animation_player.play(attack_animation)
@@ -551,9 +570,19 @@ func _handle_shield_collision(area: Area2D) -> void:
 		on_blocked_by_shield(shield_node)
 
 
-func on_blocked_by_shield(_shield: Node2D) -> void:
+func on_blocked_by_shield(shield: Node2D) -> void:
 	if is_dead or state != EnemyState.ATTACK:
 		return
+	if is_instance_valid(shield):
+		_apply_knockback(shield, 0.45)
+
+
+func on_parried_by_shield(parrier: Node2D) -> void:
+	if is_dead:
+		return
+	if attack_in_progress:
+		_finish_attack()
+	super.on_parried_by_shield(parrier)
 
 
 func _on_attack_hitbox_body_entered(body: Node2D) -> void:
@@ -647,15 +676,24 @@ func take_damage(amount: int, attacker: Node2D = null) -> void:
 	if is_dead or amount <= 0:
 		return
 
-	current_health = maxi(current_health - amount, 0)
+	var dmg_info := compute_incoming_damage(amount, attacker)
+	var final_damage: int = int(dmg_info["damage"])
+	var is_crit: bool = bool(dmg_info["is_crit"])
+
+	current_health = maxi(current_health - final_damage, 0)
 	_apply_knockback(attacker)
 	_play_damage_flash()
-	_on_enemy_damaged(amount)
+	_on_enemy_damaged(final_damage, is_crit)
 
 	print("Dual axe enemy health: ", current_health, "/", max_health)
 
 	if current_health <= 0:
 		_die()
+		return
+
+	if state == EnemyState.PATROL and _is_valid_living_player(attacker):
+		player = attacker
+		_begin_chase()
 
 
 func _die() -> void:

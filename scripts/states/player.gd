@@ -80,6 +80,9 @@ const COMBAT_VFX := preload("res://scripts/combat_vfx.gd")
 @export_group("Damage Effect")
 @export var damage_flash_duration: float = 0.5
 @export_range(1, 10, 1) var damage_flash_count: int = 3
+@export var hit_haptic_enabled: bool = true
+@export_range(10, 500, 5) var hit_haptic_duration_ms: int = 45
+@export_range(0.0, 1.0, 0.05) var hit_haptic_amplitude: float = 0.35
 
 
 # ==================================================
@@ -150,6 +153,10 @@ var _dash_cooldown_remaining: float = 0.0
 var _stamina_regen_delay_timer: float = 0.0
 var _attack_lunge_velocity: Vector2 = Vector2.ZERO
 var _attack_lunge_timer: float = 0.0
+var _counter_empower_timer: float = 0.0
+var _aim_chevron: Polygon2D = null
+var _target_diamond: Polygon2D = null
+var _footstep_dust_timer: float = 0.0
 
 
 # ==================================================
@@ -251,6 +258,7 @@ func _ready() -> void:
 	if starting_left_hand_item != null:
 		equip_left_hand(starting_left_hand_item)
 
+	_setup_aim_indicators()
 	state_machine.initialize(self)
 
 
@@ -262,6 +270,8 @@ func _process(delta: float) -> void:
 	_update_camera_shake(delta)
 	_update_dash_cooldown(delta)
 	_update_stamina_regen(delta)
+	_update_counter_empower(delta)
+	_update_aim_indicators(delta)
 
 	if is_instance_valid(state_machine):
 		state_machine.update(delta)
@@ -714,7 +724,22 @@ func _apply_state_movement(
 			velocity = direction * (SPEED * 0.45) + _attack_lunge_velocity
 			_attack_lunge_velocity = _attack_lunge_velocity.move_toward(Vector2.ZERO, 1600.0 * delta)
 		else:
-			velocity = direction * SPEED
+			var target_vel := direction * SPEED
+			var accel := 2500.0 if direction.length_squared() > 0.001 else 2800.0
+			velocity = velocity.move_toward(target_vel, accel * delta)
+			if direction.length_squared() > 0.01 and is_inside_tree():
+				_footstep_dust_timer += delta
+				if _footstep_dust_timer >= 0.24:
+					_footstep_dust_timer = 0.0
+					var scene := get_tree().current_scene
+					if scene != null:
+						COMBAT_VFX.spawn_footstep_dust(scene, global_position)
+			else:
+				_footstep_dust_timer = 0.12
+
+	if is_instance_valid(body_pivot) and not combo_active:
+		var target_tilt := clampf(velocity.x / maxf(SPEED, 1.0), -1.0, 1.0) * 0.075
+		body_pivot.rotation = lerp_angle(body_pivot.rotation, target_tilt, 1.0 - exp(-14.0 * delta))
 
 	if (
 		update_facing
@@ -986,7 +1011,7 @@ func _play_combo_step(step: int) -> void:
 		body_animation = &"attack"
 
 	if animation_player.has_animation(body_animation):
-		animation_player.speed_scale = 1.0
+		animation_player.speed_scale = _get_attack_speed_mult()
 		animation_player.play(body_animation, 0.025)
 
 	_play_equipment_animation(
@@ -1042,12 +1067,20 @@ func _play_equipment_animation(
 		else:
 			return
 
-	item_player.speed_scale = 1.0
+	item_player.speed_scale = _get_attack_speed_mult()
 
 	if item.has_method("set_combo_step"):
 		item.call("set_combo_step", combo_number)
 
 	item_player.play(animation_to_play, 0.025)
+
+
+func _get_attack_speed_mult() -> float:
+	if is_inside_tree():
+		var mm := get_node_or_null("/root/ModMenu")
+		if mm != null and mm.get("attack_speed_mult") != null:
+			return clampf(float(mm.get("attack_speed_mult")), 1.0, 4.0)
+	return 1.0
 
 
 func _get_combo_step_duration(step: int) -> float:
@@ -1091,7 +1124,7 @@ func _get_combo_step_duration(step: int) -> float:
 				shield_player.get_animation(&"attack_3").length
 			)
 
-	return duration
+	return duration / maxf(_get_attack_speed_mult(), 0.5)
 
 
 # ==================================================
@@ -1173,6 +1206,10 @@ func take_damage(
 	if is_dead or amount <= 0 or is_dash_invulnerable:
 		return false
 
+	var mm := get_node_or_null("/root/ModMenu")
+	if mm != null and bool(mm.get("god_mode")):
+		return false
+
 	if _try_block_incoming_damage(attacker):
 		return false
 
@@ -1183,6 +1220,7 @@ func take_damage(
 
 	health_changed.emit(current_health, max_health)
 	add_camera_shake(7.5)
+	_trigger_hit_haptic()
 
 	var scene := get_tree().current_scene
 	if scene != null:
@@ -1244,6 +1282,14 @@ func _apply_knockback(attacker: Node2D = null) -> void:
 # ==================================================
 # DAMAGE FLASH
 # ==================================================
+
+func _trigger_hit_haptic() -> void:
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("play_player_hurt"):
+		am.call("play_player_hurt")
+	if hit_haptic_enabled:
+		Input.vibrate_handheld(hit_haptic_duration_ms, hit_haptic_amplitude)
+
 
 func _play_damage_flash() -> void:
 	var shader_material := body_sprite.material as ShaderMaterial
@@ -1332,6 +1378,11 @@ func _enter_dead_state() -> void:
 	is_dead = true
 	is_invulnerable = true
 	is_dash_invulnerable = false
+	_counter_empower_timer = 0.0
+	if is_instance_valid(_aim_chevron):
+		_aim_chevron.visible = false
+	if is_instance_valid(_target_diamond):
+		_target_diamond.visible = false
 	block_input_active = false
 	is_blocking = false
 	combo_active = false
@@ -1408,6 +1459,7 @@ func heal(amount: int) -> void:
 			Color(0.35, 0.95, 0.45, 1.0),
 			16
 		)
+		COMBAT_VFX.spawn_hit_sparks(scene, global_position, Vector2.UP, Color(0.35, 0.95, 0.48, 1.0), 6, 0.34)
 
 	print(
 		"Player healed. Health: %d/%d"
@@ -1477,6 +1529,89 @@ func _sync_joystick_weapon_visual() -> void:
 		joystick_node.call("set_attack_weapon_visual", w_name, w_icon, a_label, tint)
 
 
-func _sync_joystick_attack_ready(ready: bool) -> void:
+func _sync_joystick_attack_ready(is_ready: bool) -> void:
 	if is_instance_valid(joystick_node) and joystick_node.has_method("set_attack_ready_visual"):
-		joystick_node.call("set_attack_ready_visual", ready)
+		joystick_node.call("set_attack_ready_visual", is_ready)
+
+
+func grant_counter_empower(duration: float = 2.8) -> void:
+	if is_dead:
+		return
+	_counter_empower_timer = maxf(_counter_empower_timer, duration)
+	if is_instance_valid(body_sprite):
+		body_sprite.modulate = Color(0.75, 1.0, 1.0, 1.0)
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene != null:
+		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -34.0), "COUNTER READY!", Color(0.45, 0.95, 1.0, 1.0), 15)
+
+
+func consume_counter_empower() -> bool:
+	if _counter_empower_timer <= 0.0:
+		return false
+	_counter_empower_timer = 0.0
+	if is_instance_valid(body_sprite):
+		body_sprite.modulate = Color.WHITE
+	return true
+
+
+func _update_counter_empower(delta: float) -> void:
+	if _counter_empower_timer <= 0.0:
+		return
+	_counter_empower_timer = maxf(_counter_empower_timer - delta, 0.0)
+	if is_instance_valid(body_sprite):
+		if _counter_empower_timer <= 0.0:
+			body_sprite.modulate = Color.WHITE
+		else:
+			var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.018)
+			body_sprite.modulate = Color(0.65 + 0.35 * pulse, 1.0, 1.0, 1.0)
+
+
+func _setup_aim_indicators() -> void:
+	_aim_chevron = Polygon2D.new()
+	_aim_chevron.name = "AimChevron"
+	_aim_chevron.polygon = PackedVector2Array([
+		Vector2(-6.0, -6.0),
+		Vector2(10.0, 0.0),
+		Vector2(-6.0, 6.0),
+		Vector2(-2.0, 0.0),
+	])
+	_aim_chevron.color = Color(1.0, 1.0, 1.0, 0.72)
+	_aim_chevron.z_index = 95
+	add_child(_aim_chevron)
+
+	_target_diamond = Polygon2D.new()
+	_target_diamond.name = "TargetLockDiamond"
+	_target_diamond.top_level = true
+	_target_diamond.polygon = PackedVector2Array([
+		Vector2(0.0, -14.0),
+		Vector2(14.0, 0.0),
+		Vector2(0.0, 14.0),
+		Vector2(-14.0, 0.0),
+	])
+	_target_diamond.color = Color(1.0, 0.32, 0.25, 0.68)
+	_target_diamond.z_index = 140
+	_target_diamond.visible = false
+	add_child(_target_diamond)
+
+
+func _update_aim_indicators(delta: float) -> void:
+	if is_dead:
+		return
+	var dir := facing_direction.normalized() if facing_direction.length_squared() > 0.001 else Vector2.DOWN
+	if is_instance_valid(_aim_chevron):
+		_aim_chevron.visible = true
+		_aim_chevron.position = dir * 62.0
+		_aim_chevron.rotation = dir.angle()
+		if is_instance_valid(right_hand_item):
+			var tint_val: Variant = right_hand_item.get("button_tint")
+			var tint: Color = tint_val if tint_val is Color else Color.WHITE
+			_aim_chevron.color = Color(tint.r, tint.g, tint.b, 0.75)
+
+	if is_instance_valid(_target_diamond):
+		var preview_target := locked_target if is_instance_valid(locked_target) else _acquire_aim_lock_target()
+		if is_instance_valid(preview_target):
+			_target_diamond.visible = true
+			_target_diamond.global_position = preview_target.global_position + Vector2(0.0, -28.0)
+			_target_diamond.rotation += delta * 2.8
+		else:
+			_target_diamond.visible = false
