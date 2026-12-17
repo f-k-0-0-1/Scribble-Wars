@@ -12,8 +12,8 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_p4tth")
-Visible_Speed = 1.5
-Exit_Wait_Time = 5.0
+fade_duration = 1.5
+exit_wait_time = 2.0
 
 [node name="Label" type="Label" parent="." unique_id=393992487]
 texture_filter = 1

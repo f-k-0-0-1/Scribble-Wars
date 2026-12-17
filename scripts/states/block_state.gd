@@ -23,8 +23,12 @@ func physics_update(delta: float) -> void:
 	if not is_instance_valid(player) or player.is_dead:
 		return
 
-	if not player.block_input_active:
+	if not player.block_input_active or player.is_guard_broken:
 		_transition_to_locomotion()
+		return
+
+	player.consume_stamina(player.stamina_drain_per_second * delta)
+	if player.is_guard_broken or not player.is_blocking:
 		return
 
 	player._apply_state_movement(delta, true)
@@ -38,6 +42,8 @@ func handle_input(event: InputEvent) -> void:
 
 	if event.is_action_released("block"):
 		player.stop_block()
+	elif event.is_action_pressed("dash"):
+		player.dash()
 
 
 func exit() -> void:

@@ -200,8 +200,6 @@ position = Vector2(71.42934, 4.757614)
 [node name="CollisionShape2D" type="CollisionShape2D" parent="DetectionRange" unique_id=944407352]
 shape = SubResource("CircleShape2D_fb6vs")
 
-[node name="ShootTimer" type="Timer" parent="." unique_id=114149523]
-
 [node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=22004005]
 libraries/ = SubResource("AnimationLibrary_af4xw")
 speed_scale = 0.5

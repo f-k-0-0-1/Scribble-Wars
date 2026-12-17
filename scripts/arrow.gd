@@ -3,6 +3,7 @@ extends Area2D
 
 @export var speed: float = 450.0
 @export var damage: int = 10
+@export var reflected_damage: int = 30
 @export var lifetime: float = 10.0
 
 # Assumes the arrow artwork points right at zero rotation.
@@ -11,6 +12,7 @@ extends Area2D
 var direction: Vector2 = Vector2.RIGHT
 var shooter: Node2D
 var has_hit: bool = false
+var is_reflected: bool = false
 
 @onready var arrow_swoosh_player: AudioStreamPlayer2D = (
 	$ArrowSwooshPlayer
@@ -38,7 +40,9 @@ func launch(
 	global_position = start_position
 	shooter = source
 
-	direction = (target_position - start_position).normalized()
+	var aim_direction := target_position - start_position
+	if aim_direction.length_squared() > 0.001:
+		direction = aim_direction.normalized()
 
 	rotation = (
 		direction.angle()
@@ -61,15 +65,35 @@ func _physics_process(delta: float) -> void:
 
 
 func block_by_shield() -> void:
-	if has_hit:
+	if has_hit or is_reflected:
 		return
 
 	has_hit = true
 	queue_free()
 
 
+func reflect_by_shield(reflector: Node2D) -> void:
+	if has_hit or is_reflected:
+		return
+
+	is_reflected = true
+	remove_from_group("enemy_projectiles")
+	if is_instance_valid(shooter):
+		var back_dir := shooter.global_position - global_position
+		if back_dir.length_squared() > 0.001:
+			direction = back_dir.normalized()
+		else:
+			direction = -direction
+	else:
+		direction = -direction
+	shooter = reflector
+	speed *= 1.35
+	rotation = direction.angle() + deg_to_rad(sprite_rotation_offset_degrees)
+	modulate = Color(0.45, 0.95, 1.0, 1.0)
+
+
 func _on_area_entered(area: Area2D) -> void:
-	if has_hit:
+	if has_hit or is_reflected:
 		return
 
 	if area.is_in_group("shield_hitboxes"):
@@ -84,17 +108,25 @@ func _on_area_entered(area: Area2D) -> void:
 
 
 func _on_body_entered(body: Node2D) -> void:
-	if has_hit:
+	if has_hit or not is_instance_valid(body):
 		return
 
-	if body == shooter:
+	var valid_shooter: Node2D = shooter if is_instance_valid(shooter) else null
+	if valid_shooter != null and body == valid_shooter:
 		return
 
-	if body.is_in_group("player"):
+	if is_reflected:
+		if body.is_in_group("enemy"):
+			has_hit = true
+			if body.has_method("take_damage"):
+				body.take_damage(reflected_damage, valid_shooter)
+			queue_free()
+			return
+	elif body.is_in_group("player"):
 		has_hit = true
 
 		if body.has_method("take_damage"):
-			body.take_damage(damage)
+			body.take_damage(damage, valid_shooter)
 
 		queue_free()
 		return
@@ -102,4 +134,4 @@ func _on_body_entered(body: Node2D) -> void:
 	# Destroy the arrow when it hits a solid wall.
 	if body is StaticBody2D or body is TileMapLayer:
 		has_hit = true
-		#queue_free()
+		queue_free()

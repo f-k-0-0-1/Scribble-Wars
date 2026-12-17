@@ -81,10 +81,10 @@ tracks/0/path = NodePath("WeaponPivot:position")
 tracks/0/interp = 1
 tracks/0/loop_wrap = true
 tracks/0/keys = {
-"times": PackedFloat32Array(0, 0.1, 0.19999999, 0.3, 0.36, 0.46, 0.6),
+"times": PackedFloat32Array(0, 0.12, 0.2, 0.27, 0.38, 0.48, 0.6),
 "transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1),
 "update": 0,
-"values": [Vector2(0, 0), Vector2(-8, 0), Vector2(-4, 0), Vector2(24, 0), Vector2(24, 0), Vector2(-21.999998, -5), Vector2(0, 0)]
+"values": [Vector2(0, 0), Vector2(10, 6), Vector2(4, 2.5), Vector2(-24, -14), Vector2(-24, -14), Vector2(-8, -4.5), Vector2(0, 0)]
 }
 tracks/1/type = "value"
 tracks/1/imported = false
@@ -93,34 +93,22 @@ tracks/1/path = NodePath("WeaponPivot:rotation")
 tracks/1/interp = 1
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(0, 0.1, 0.19999999, 0.3, 0.45999998, 0.6),
+"times": PackedFloat32Array(0, 0.12, 0.2, 0.27, 0.48, 0.6),
 "transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1),
 "update": 0,
-"values": [0.0, -0.08726646, 0.0, 0.0, -0.05235988, 0.0]
+"values": [0.0, 0.08726646, 0.0, 0.0, -0.05235988, 0.0]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
 tracks/2/enabled = true
-tracks/2/path = NodePath("WeaponPivot/SpearHitbox:monitoring")
+tracks/2/path = NodePath("BodySprite:position")
 tracks/2/interp = 1
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(0, 0.19999999, 0.3, 0.36, 0.37, 0.6),
-"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1),
-"update": 1,
-"values": [false, false, true, true, false, false]
-}
-tracks/3/type = "value"
-tracks/3/imported = false
-tracks/3/enabled = true
-tracks/3/path = NodePath("BodySprite:position")
-tracks/3/interp = 1
-tracks/3/loop_wrap = true
-tracks/3/keys = {
-"times": PackedFloat32Array(0, 0.08, 0.17, 0.24999999, 0.33, 0.41999996, 0.47999996, 0.56, 0.6),
+"times": PackedFloat32Array(0, 0.08, 0.17, 0.25, 0.33, 0.42, 0.48, 0.56, 0.6),
 "transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1, 1, 1),
 "update": 0,
-"values": [Vector2(0, 0), Vector2(-1, 0), Vector2(-3, 1), Vector2(1, 0), Vector2(3, -1), Vector2(4, -1), Vector2(4, -1), Vector2(2, 0), Vector2(0, 0)]
+"values": [Vector2(0, 0), Vector2(1, 0.5), Vector2(3, 1.5), Vector2(-2, -1), Vector2(-4, -2), Vector2(-3, -1.5), Vector2(-1, -0.5), Vector2(0, 0), Vector2(0, 0)]
 }
 
 [sub_resource type="Animation" id="Animation_vngla"]
@@ -191,6 +179,7 @@ _data = {
 
 [node name="SpearEnemy" type="CharacterBody2D" unique_id=1026051208]
 script = ExtResource("1_vngla")
+rotation_offset_degrees = 150.0
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=231410180]
 shape = SubResource("CircleShape2D_md6q8")

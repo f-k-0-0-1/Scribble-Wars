@@ -1,5 +1,5 @@
 
-extends Node
+extends Control
 
 @onready var org_name: Label = $Label
 

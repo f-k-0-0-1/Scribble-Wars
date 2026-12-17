@@ -5,6 +5,8 @@ signal joystick_moved(direction: Vector2)
 signal sword_pressed
 signal shield_pressed
 signal shield_released
+signal dash_pressed
+signal swap_pressed
 
 @export var max_distance: float = 50.0
 
@@ -12,10 +14,18 @@ signal shield_released
 @onready var base: Control = $LeftTouchZone/Base
 @onready var tip: Control = $LeftTouchZone/Base/Tip
 @onready var sword_button: TextureButton = $SwordButton
+@onready var action_label: Label = get_node_or_null("SwordButton/ActionLabel") as Label
 @onready var shield_button: TextureButton = $ShieldButton
+@onready var dash_button: TextureButton = get_node_or_null("DashButton") as TextureButton
+@onready var swap_button: TextureButton = get_node_or_null("SwapButton") as TextureButton
+
+const MOUSE_TOUCH_INDEX: int = -2
 
 var touch_index: int = -1
 var joystick_dir: Vector2 = Vector2.ZERO
+var _attack_tint: Color = Color.WHITE
+var _attack_ready: bool = true
+var _attack_btn_tween: Tween = null
 
 
 func _ready() -> void:
@@ -30,6 +40,10 @@ func _ready() -> void:
 	sword_button.pressed.connect(_on_sword_pressed)
 	shield_button.button_down.connect(_on_shield_pressed)
 	shield_button.button_up.connect(_on_shield_released)
+	if is_instance_valid(dash_button):
+		dash_button.pressed.connect(_on_dash_pressed)
+	if is_instance_valid(swap_button):
+		swap_button.pressed.connect(_on_swap_pressed)
 
 
 func _input(event: InputEvent) -> void:
@@ -57,16 +71,16 @@ func _input(event: InputEvent) -> void:
 					touch_index == -1
 					and left_touch_zone.get_global_rect().has_point(event.position)
 				):
-					touch_index = 0
+					touch_index = MOUSE_TOUCH_INDEX
 					base.visible = true
 					tip.visible = true
 					update_joystick(event.position)
-			elif touch_index == 0:
+			elif touch_index == MOUSE_TOUCH_INDEX:
 				reset_joystick()
 
 	elif event is InputEventMouseMotion:
 		if (
-			touch_index == 0
+			touch_index == MOUSE_TOUCH_INDEX
 			and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 		):
 			update_joystick(event.position)
@@ -101,6 +115,7 @@ func reset_joystick() -> void:
 
 
 func _on_sword_pressed() -> void:
+	_punch_attack_button(Vector2(0.86, 0.86))
 	sword_pressed.emit()
 
 
@@ -110,3 +125,71 @@ func _on_shield_pressed() -> void:
 
 func _on_shield_released() -> void:
 	shield_released.emit()
+
+
+func _on_dash_pressed() -> void:
+	dash_pressed.emit()
+
+
+func _on_swap_pressed() -> void:
+	swap_pressed.emit()
+
+
+func set_dash_cooldown_visual(remaining: float, _total: float) -> void:
+	if not is_instance_valid(dash_button):
+		return
+	dash_button.modulate.a = 0.42 if remaining > 0.0 else 1.0
+
+
+func set_shield_guard_broken(guard_broken: bool) -> void:
+	if not is_instance_valid(shield_button):
+		return
+	shield_button.modulate = Color(1.0, 0.45, 0.45, 0.55) if guard_broken else Color.WHITE
+
+
+func set_attack_weapon_visual(
+	weapon_name: String,
+	weapon_icon: Texture2D,
+	action_text: String = "",
+	tint: Color = Color.WHITE
+) -> void:
+	if not is_instance_valid(sword_button):
+		return
+
+	if weapon_icon != null:
+		sword_button.texture_normal = weapon_icon
+
+	if is_instance_valid(action_label):
+		var label_text := action_text.strip_edges()
+		if label_text.is_empty():
+			label_text = weapon_name.to_upper()
+		action_label.text = label_text.to_upper()
+		action_label.modulate = tint
+
+	_attack_tint = tint
+	_apply_attack_button_modulate()
+	_punch_attack_button(Vector2(1.22, 1.22))
+
+
+func set_attack_ready_visual(ready: bool) -> void:
+	_attack_ready = ready
+	_apply_attack_button_modulate()
+
+
+func _apply_attack_button_modulate() -> void:
+	if not is_instance_valid(sword_button):
+		return
+	var col := _attack_tint
+	col.a = 1.0 if _attack_ready else 0.58
+	sword_button.modulate = col
+
+
+func _punch_attack_button(start_scale: Vector2) -> void:
+	if not is_instance_valid(sword_button):
+		return
+	if _attack_btn_tween != null and _attack_btn_tween.is_valid():
+		_attack_btn_tween.kill()
+	sword_button.pivot_offset = sword_button.size * 0.5
+	sword_button.scale = start_scale
+	_attack_btn_tween = sword_button.create_tween()
+	_attack_btn_tween.tween_property(sword_button, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

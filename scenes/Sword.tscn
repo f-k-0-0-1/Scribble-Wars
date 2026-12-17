@@ -279,6 +279,11 @@ _data = {
 
 [node name="Sword" type="Node2D" unique_id=1251521299]
 script = ExtResource("1_sh16x")
+item_name = "Sword"
+weapon_icon = ExtResource("2_sh16x")
+action_label = "SLASH"
+button_tint = Color(0.95, 0.96, 1, 1)
+lunge_speed = 190.0
 
 [node name="GripPivot" type="Node2D" parent="." unique_id=958539754]
 

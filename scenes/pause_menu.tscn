@@ -1,0 +1,135 @@
+[gd_scene format=3 uid="uid://c67thobki4c8u"]
+
+[ext_resource type="Script" uid="uid://cwyrl6mmcslvv" path="res://scripts/pause_menu.gd" id="1_pause"]
+[ext_resource type="StyleBox" uid="uid://d2gf3jvuof77n" path="res://resources/button_style.tres" id="2_btn"]
+[ext_resource type="FontFile" uid="uid://dods562vo6bwn" path="res://fonts/EightBitDragon-anqx.ttf" id="3_font"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+bg_color = Color(0.95, 0.95, 0.93, 0.96)
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 4
+border_color = Color(0.22, 0.22, 0.22, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+
+[node name="PauseMenu" type="CanvasLayer" unique_id=238727170]
+process_mode = 3
+layer = 50
+script = ExtResource("1_pause")
+
+[node name="Backdrop" type="ColorRect" parent="." unique_id=1630909213]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.55)
+
+[node name="Panel" type="PanelContainer" parent="Backdrop" unique_id=187388154]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -210.0
+offset_top = -190.0
+offset_right = 210.0
+offset_bottom = 190.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="VBox" type="VBoxContainer" parent="Backdrop/Panel" unique_id=2101523413]
+custom_maximum_size = Vector2(370, 300)
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+offset_transform_enabled = true
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="Backdrop/Panel/VBox" unique_id=1337698458]
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.15, 0.15, 0.15, 1)
+theme_override_fonts/font = ExtResource("3_font")
+theme_override_font_sizes/font_size = 28
+text = "PAUSED"
+horizontal_alignment = 1
+
+[node name="MusicRow" type="HBoxContainer" parent="Backdrop/Panel/VBox" unique_id=452886492]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="Backdrop/Panel/VBox/MusicRow" unique_id=1399975146]
+custom_minimum_size = Vector2(110, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.2, 0.2, 1)
+theme_override_fonts/font = ExtResource("3_font")
+theme_override_font_sizes/font_size = 15
+text = "MUSIC"
+
+[node name="MusicSlider" type="HSlider" parent="Backdrop/Panel/VBox/MusicRow" unique_id=629477420]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 1.0
+step = 0.05
+value = 0.35
+
+[node name="SfxRow" type="HBoxContainer" parent="Backdrop/Panel/VBox" unique_id=1651213339]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="Backdrop/Panel/VBox/SfxRow" unique_id=1855157815]
+custom_minimum_size = Vector2(110, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.2, 0.2, 1)
+theme_override_fonts/font = ExtResource("3_font")
+theme_override_font_sizes/font_size = 15
+text = "SFX"
+
+[node name="SfxSlider" type="HSlider" parent="Backdrop/Panel/VBox/SfxRow" unique_id=1602270049]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 1.0
+step = 0.05
+value = 0.6
+
+[node name="ResumeButton" type="Button" parent="Backdrop/Panel/VBox" unique_id=856731403]
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.15, 0.15, 0.15, 1)
+theme_override_font_sizes/font_size = 22
+theme_override_styles/normal = ExtResource("2_btn")
+theme_override_styles/pressed = ExtResource("2_btn")
+theme_override_styles/hover = ExtResource("2_btn")
+theme_override_styles/focus = ExtResource("2_btn")
+text = "RESUME"
+
+[node name="RestartButton" type="Button" parent="Backdrop/Panel/VBox" unique_id=1630968233]
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.15, 0.15, 0.15, 1)
+theme_override_font_sizes/font_size = 22
+theme_override_styles/normal = ExtResource("2_btn")
+theme_override_styles/pressed = ExtResource("2_btn")
+theme_override_styles/hover = ExtResource("2_btn")
+theme_override_styles/focus = ExtResource("2_btn")
+text = "RESTART"
+
+[node name="MenuButton" type="Button" parent="Backdrop/Panel/VBox" unique_id=1202578519]
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.15, 0.15, 0.15, 1)
+theme_override_font_sizes/font_size = 22
+theme_override_styles/normal = ExtResource("2_btn")
+theme_override_styles/pressed = ExtResource("2_btn")
+theme_override_styles/hover = ExtResource("2_btn")
+theme_override_styles/focus = ExtResource("2_btn")
+text = "MAIN MENU"

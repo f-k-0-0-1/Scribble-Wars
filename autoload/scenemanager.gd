@@ -10,13 +10,48 @@ const SERVER_LIST_PATH: String = "res://scenes/server_list.tscn"
 
 var target_level_path: String = ""
 var is_transitioning: bool = false
+var run_state: Dictionary = {}
+
+
+func reset_run_state() -> void:
+	run_state.clear()
+
+
+func save_floor_carryover(
+	player_health: int,
+	weapon_index: int,
+	enemies_defeated: int,
+	damage_taken: int,
+	elapsed_seconds: float,
+	floors_cleared: int
+) -> void:
+	run_state = {
+		"active": true,
+		"player_health": player_health,
+		"weapon_index": weapon_index,
+		"enemies_defeated": enemies_defeated,
+		"damage_taken": damage_taken,
+		"elapsed_seconds": elapsed_seconds,
+		"floors_cleared": floors_cleared,
+	}
+
+
+func get_run_state() -> Dictionary:
+	return run_state
+
+
+func clear_carryover_health() -> void:
+	if run_state.has("player_health"):
+		run_state.erase("player_health")
 
 
 func go_to_menu() -> void:
+	reset_run_state()
 	change_scene(MAIN_MENU_PATH)
 
 
 func start_new_game() -> void:
+	reset_run_state()
 	change_scene(FIRST_DUNGEON_PATH)
 
 func go_to_server_list() -> void:
@@ -82,4 +117,5 @@ func restart_current_scene() -> void:
 		push_error("Current scene has no file path.")
 		return
 
+	clear_carryover_health()
 	change_scene(path)

@@ -102,11 +102,8 @@ func _on_connection_established(player_id: int) -> void:
 
 	print("Connected as player ", player_id)
 
-	# Defer the scene change until the current signal finishes.
-	get_tree().call_deferred(
-		"change_scene_to_file",
-		"res://scenes/dungeon_01.tscn"
-	)
+	# Defer the scene transition until the current signal finishes.
+	SceneManager.call_deferred("start_new_game")
 
 
 func _on_connection_failed(reason: String) -> void:

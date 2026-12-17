@@ -1,0 +1,46 @@
+class_name FloatingDamage
+extends Node2D
+## Lightweight floating combat text popup (damage numbers, heals, blocks, parries).
+
+const POPUP_FONT: Font = preload("res://fonts/EightBitDragon-anqx.ttf")
+
+
+static func spawn(
+	parent: Node,
+	world_position: Vector2,
+	text: String,
+	color: Color = Color(1.0, 0.92, 0.35, 1.0),
+	font_size: int = 18
+) -> void:
+	if not is_instance_valid(parent):
+		return
+
+	var popup := Node2D.new()
+	popup.global_position = world_position + Vector2(randf_range(-10.0, 10.0), -18.0)
+	popup.z_index = 200
+
+	var label := Label.new()
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.position = Vector2(-60.0, -16.0)
+	label.custom_minimum_size = Vector2(120.0, 32.0)
+	label.add_theme_font_override("font", POPUP_FONT)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color(0.08, 0.08, 0.08, 1.0))
+	label.add_theme_constant_override("outline_size", 4)
+	popup.add_child(label)
+
+	parent.add_child(popup)
+
+	var tween := popup.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(
+		popup,
+		"global_position",
+		popup.global_position + Vector2(0.0, -34.0),
+		0.55
+	).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(popup, "modulate:a", 0.0, 0.55).set_delay(0.15)
+	tween.chain().tween_callback(popup.queue_free)

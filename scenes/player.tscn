@@ -14,6 +14,10 @@
 [ext_resource type="Script" uid="uid://c8debxfjnpk21" path="res://scripts/states/block_state.gd" id="12_4r5pv"]
 [ext_resource type="Script" uid="uid://6o0wm8gy64bd" path="res://scripts/states/hurt_state.gd" id="13_60mlk"]
 [ext_resource type="Script" uid="uid://b6fugr07sc1ju" path="res://scripts/states/dead_state.gd" id="14_i4ail"]
+[ext_resource type="Script" path="res://scripts/states/dash_state.gd" id="15_dash"]
+[ext_resource type="PackedScene" path="res://scenes/SpearWeapon.tscn" id="16_spear"]
+[ext_resource type="PackedScene" path="res://scenes/GunWeapon.tscn" id="17_axe"]
+[ext_resource type="PackedScene" path="res://scenes/BowWeapon.tscn" id="18_bow"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_g2els"]
 radius = 38.0
@@ -216,7 +220,7 @@ tracks/4/keys = {
 }
 
 [sub_resource type="Animation" id="Animation_qlg0r"]
-resource_name = "idle"
+resource_name = "move"
 length = 0.4
 loop_mode = 1
 step = 0.033
@@ -278,16 +282,11 @@ _data = {
 &"move": SubResource("Animation_qlg0r")
 }
 
-[sub_resource type="CircleShape2D" id="CircleShape2D_fjrip"]
-radius = 47.042534
-
-[sub_resource type="CircleShape2D" id="CircleShape2D_smehm"]
-radius = 37.215588
-
 [node name="Player" type="CharacterBody2D" unique_id=1406513582 groups=["player"]]
 script = ExtResource("1_f1ej7")
 starting_right_hand_item = ExtResource("2_qlg0r")
 starting_left_hand_item = ExtResource("3_tuyoq")
+weapon_loadout = Array[PackedScene]([ExtResource("2_qlg0r"), ExtResource("16_spear"), ExtResource("17_axe"), ExtResource("18_bow")])
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=195326311]
 visible = false
@@ -328,22 +327,6 @@ rotation = 1.5707964
 scale = Vector2(0.75, 0.75)
 texture = ExtResource("5_qlg0r")
 
-[node name="Hurtbox" type="Area2D" parent="." unique_id=1659187725]
-visible = false
-
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Hurtbox" unique_id=1609588380]
-shape = SubResource("CircleShape2D_fjrip")
-
-[node name="Combat" type="Node2D" parent="." unique_id=1942723827]
-
-[node name="AttackOrigin" type="Marker2D" parent="Combat" unique_id=2110603]
-
-[node name="AttackHitbox" type="Area2D" parent="Combat" unique_id=2079499153]
-visible = false
-
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Combat/AttackHitbox" unique_id=331940773]
-shape = SubResource("CircleShape2D_smehm")
-
 [node name="AudioListener2D" type="AudioListener2D" parent="." unique_id=412519425]
 current = true
 
@@ -367,3 +350,6 @@ script = ExtResource("13_60mlk")
 
 [node name="Dead" type="Node" parent="StateMachine" unique_id=1785406460]
 script = ExtResource("14_i4ail")
+
+[node name="Dash" type="Node" parent="StateMachine" unique_id=1785406461]
+script = ExtResource("15_dash")

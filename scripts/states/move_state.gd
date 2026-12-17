@@ -28,3 +28,5 @@ func handle_input(event: InputEvent) -> void:
 		player.attack()
 	elif event.is_action_pressed("block"):
 		player.start_block()
+	elif event.is_action_pressed("dash"):
+		player.dash()

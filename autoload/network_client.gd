@@ -11,6 +11,9 @@ extends Node
 signal connection_established(player_id: int)
 signal connection_failed(reason: String)
 signal server_message(message: String)
+signal authority_changed(authority_id: int)
+signal enemy_snapshot_received(state: Dictionary)
+signal enemy_removed_received(enemy_id: int)
 
 const GAMEPLAY_SCENE_PATH := "res://scenes/dungeon_01.tscn"
 const MAIN_MENU_SCENE_PATH := "res://scenes/main_menu.tscn"
@@ -26,6 +29,7 @@ var udp_peer: PacketPeerUDP = null
 var connected_to_server: bool = false
 var connection_in_progress: bool = false
 var local_player_id: int = -1
+var enemy_authority_id: int = -1
 var server_host: String = ""
 var server_port: int = 0
 
@@ -43,6 +47,9 @@ var _hit_flash_sequence: int = 0
 var _tracked_local_player: Node = null
 var _last_local_health: int = -1
 var _last_server_state_sequence: int = -1
+var _latest_enemy_sequences: Dictionary = {}
+var _latest_enemy_snapshots: Dictionary = {}
+var _removed_enemy_ids: Dictionary = {}
 var _server_tick_origin_sequence: int = -1
 var _server_tick_origin_local_time: float = 0.0
 
@@ -64,6 +71,10 @@ func connect_to_server(host: String, port: int) -> Error:
 	connected_to_server = false
 	connection_in_progress = true
 	local_player_id = -1
+	enemy_authority_id = -1
+	_latest_enemy_sequences.clear()
+	_latest_enemy_snapshots.clear()
+	_removed_enemy_ids.clear()
 	_heartbeat_elapsed = 0.0
 	_position_elapsed = 0.0
 	_connect_elapsed = 0.0
@@ -95,12 +106,23 @@ func disconnect_from_server() -> void:
 	connected_to_server = false
 	connection_in_progress = false
 	local_player_id = -1
+	var old_authority_id: int = enemy_authority_id
+	enemy_authority_id = -1
+	if old_authority_id != -1:
+		authority_changed.emit(-1)
 	server_host = ""
 	server_port = 0
 	_heartbeat_elapsed = 0.0
 	_position_elapsed = 0.0
 	_connect_elapsed = 0.0
 	_join_retry_elapsed = 0.0
+	_latest_enemy_sequences.clear()
+	_latest_enemy_snapshots.clear()
+	_removed_enemy_ids.clear()
+	_hit_flash_sequence = 0
+	_last_server_state_sequence = -1
+	_server_tick_origin_sequence = -1
+	_server_tick_origin_local_time = 0.0
 	_untrack_local_player()
 	_clear_remote_players()
 	_leaving = false
@@ -178,6 +200,27 @@ func _handle_server_message(message: String) -> void:
 		if not was_connected:
 			connection_established.emit(local_player_id)
 
+	elif message.begins_with("AUTHORITY "):
+		var authority_text: String = message.trim_prefix("AUTHORITY ").strip_edges()
+		if not authority_text.is_valid_int():
+			return
+		var next_authority: int = int(authority_text)
+		if next_authority != enemy_authority_id:
+			enemy_authority_id = next_authority
+			# A new authority may restart per-enemy snapshot counters.
+			_latest_enemy_sequences.clear()
+			_latest_enemy_snapshots.clear()
+			authority_changed.emit(enemy_authority_id)
+			print("NetworkClient: enemy authority is player %d" % enemy_authority_id)
+
+	elif message.begins_with("ENEMYSTATE "):
+		if connected_to_server:
+			_parse_enemy_snapshot(message)
+
+	elif message.begins_with("ENEMYREMOVE "):
+		if connected_to_server:
+			_parse_enemy_remove(message)
+
 	elif message.begins_with("STATE "):
 		if connected_to_server:
 			_parse_state(message.trim_prefix("STATE "))
@@ -200,6 +243,136 @@ func _handle_server_message(message: String) -> void:
 
 	elif message == "INVALID POSITION":
 		push_warning("The server rejected a player-state update.")
+
+
+func is_enemy_authority() -> bool:
+	return (
+		connected_to_server
+		and local_player_id > 0
+		and enemy_authority_id > 0
+		and local_player_id == enemy_authority_id
+	)
+
+
+func send_enemy_snapshot(
+	enemy_id: int,
+	sequence: int,
+	position: Vector2,
+	root_rotation: float,
+	aim_rotation: float,
+	health: int,
+	dead: bool,
+	animation_name: String,
+	animation_time: float
+) -> void:
+	if not is_enemy_authority() or enemy_id <= 0 or sequence < 0:
+		return
+	var safe_animation := animation_name
+	if safe_animation.is_empty() or safe_animation.contains(" ") or safe_animation.contains(";"):
+		safe_animation = "idle"
+	var message := "ENEMYSTATE %d %d %.3f %.3f %.4f %.4f %d %d %s %.3f" % [
+		enemy_id,
+		sequence,
+		position.x,
+		position.y,
+		root_rotation,
+		aim_rotation,
+		maxi(health, 0),
+		1 if dead else 0,
+		safe_animation,
+		clampf(animation_time, 0.0, 60.0)
+	]
+	_send_packet(message)
+
+
+func request_enemy_sync() -> void:
+	if connected_to_server:
+		_send_packet("ENEMY_SYNC_REQUEST")
+
+
+func send_enemy_remove(enemy_id: int) -> void:
+	if not is_enemy_authority() or enemy_id <= 0:
+		return
+	_send_packet("ENEMYREMOVE %d" % enemy_id)
+
+
+func get_cached_enemy_snapshots() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for value in _latest_enemy_snapshots.values():
+		if value is Dictionary:
+			result.append(value.duplicate(true))
+	return result
+
+
+func get_removed_enemy_ids() -> Array[int]:
+	var result: Array[int] = []
+	for key in _removed_enemy_ids.keys():
+		result.append(int(key))
+	return result
+
+
+func _parse_enemy_snapshot(message: String) -> void:
+	var fields: PackedStringArray = message.split(" ", false)
+	# ENEMYSTATE id sequence x y root_rotation aim_rotation health dead animation animation_time
+	if fields.size() != 11:
+		return
+	for index in [1, 2, 3, 4, 5, 6, 7, 8, 10]:
+		if index in [1, 2, 7, 8]:
+			if not fields[index].is_valid_int():
+				return
+		else:
+			if not fields[index].is_valid_float():
+				return
+	var enemy_id: int = int(fields[1])
+	var sequence: int = int(fields[2])
+	var x: float = float(fields[3])
+	var y: float = float(fields[4])
+	var root_rotation: float = float(fields[5])
+	var aim_rotation: float = float(fields[6])
+	var health: int = int(fields[7])
+	var dead: bool = int(fields[8]) != 0
+	var animation_name: String = fields[9]
+	if animation_name.is_empty() or animation_name.length() > 64 or animation_name.contains(" ") or animation_name.contains(";"):
+		return
+	var animation_time: float = float(fields[10])
+	if enemy_id <= 0 or sequence < 0 or health < 0 or int(fields[8]) not in [0, 1]:
+		return
+	if not is_finite(x) or not is_finite(y) or not is_finite(root_rotation) or not is_finite(aim_rotation) or not is_finite(animation_time):
+		return
+	if absf(x) > 100000.0 or absf(y) > 100000.0 or animation_time < 0.0 or animation_time > 60.0:
+		return
+	if _removed_enemy_ids.has(enemy_id):
+		return
+	var previous_sequence: int = int(_latest_enemy_sequences.get(enemy_id, -1))
+	if sequence <= previous_sequence:
+		return
+	_latest_enemy_sequences[enemy_id] = sequence
+	var state: Dictionary = {
+		"id": enemy_id,
+		"sequence": sequence,
+		"position": Vector2(x, y),
+		"rotation": root_rotation,
+		"aim_rotation": aim_rotation,
+		"health": health,
+		"dead": dead,
+		"animation": animation_name,
+		"animation_time": animation_time
+	}
+	_latest_enemy_snapshots[enemy_id] = state
+	enemy_snapshot_received.emit(state)
+
+
+func _parse_enemy_remove(message: String) -> void:
+	var fields: PackedStringArray = message.split(" ", false)
+	if fields.size() != 2 or not fields[1].is_valid_int():
+		return
+	var enemy_id: int = int(fields[1])
+	if enemy_id <= 0:
+		return
+	_removed_enemy_ids[enemy_id] = true
+	_latest_enemy_snapshots.erase(enemy_id)
+	_latest_enemy_sequences.erase(enemy_id)
+	enemy_removed_received.emit(enemy_id)
 
 
 func _parse_state(payload: String) -> void:

@@ -148,7 +148,7 @@ tracks/2/keys = {
 }
 
 [sub_resource type="Animation" id="Animation_t08lj"]
-resource_name = "idle"
+resource_name = "move"
 length = 0.4
 loop_mode = 1
 step = 0.033
@@ -214,7 +214,7 @@ tracks/4/keys = {
 }
 
 [sub_resource type="Animation" id="Animation_d4nl8"]
-resource_name = "RESET"
+resource_name = "shoot"
 tracks/0/type = "value"
 tracks/0/imported = false
 tracks/0/enabled = true

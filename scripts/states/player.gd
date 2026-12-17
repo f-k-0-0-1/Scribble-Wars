@@ -1,6 +1,10 @@
 
 extends CharacterBody2D
 
+const FLOATING_DAMAGE := preload("res://scripts/floating_damage.gd")
+const EQUIPMENT_SCRIPT := preload("res://scripts/equipment.gd")
+const COMBAT_VFX := preload("res://scripts/combat_vfx.gd")
+
 # Shared player systems stay here (health, equipment, damage, aim lock).
 # State-specific input and movement are owned by the FSM state scripts.
 
@@ -11,7 +15,26 @@ extends CharacterBody2D
 @export_group("Movement")
 @export var SPEED: float = 300.0
 @export var hand_rotation_speed: float = 12.0
-@export var attack_cooldown: float = 0.35
+@export var attack_cooldown: float = 0.22
+
+
+# ==================================================
+# DASH
+# ==================================================
+
+@export_group("Dash")
+@export var dash_speed: float = 680.0
+@export var dash_duration: float = 0.16
+@export var dash_cooldown: float = 0.65
+@export var dash_invulnerable: bool = true
+
+
+# ==================================================
+# CAMERA SHAKE
+# ==================================================
+
+@export_group("Camera Shake")
+@export var camera_shake_decay: float = 28.0
 
 
 # ==================================================
@@ -20,7 +43,7 @@ extends CharacterBody2D
 
 @export_group("Sword Combo")
 @export_range(0.2, 0.9, 0.05) var combo_window_start_ratio: float = 0.55
-@export var combo_recovery_time: float = 0.10
+@export var combo_recovery_time: float = 0.06
 
 
 # ==================================================
@@ -76,6 +99,22 @@ extends CharacterBody2D
 @export_group("Equipment")
 @export var starting_right_hand_item: PackedScene
 @export var starting_left_hand_item: PackedScene
+@export var weapon_loadout: Array[PackedScene] = []
+
+
+# ==================================================
+# SHIELD STAMINA
+# ==================================================
+
+@export_group("Shield Stamina")
+@export var max_stamina: float = 100.0
+@export var stamina_drain_per_second: float = 22.0
+@export var stamina_block_hit_cost: float = 18.0
+@export var stamina_parry_refund: float = 15.0
+@export var stamina_regen_per_second: float = 28.0
+@export var stamina_regen_delay: float = 0.75
+@export var min_block_stamina: float = 20.0
+@export var guard_break_stun_duration: float = 0.65
 
 
 # ==================================================
@@ -83,23 +122,34 @@ extends CharacterBody2D
 # ==================================================
 
 var current_health: int = 100
+var current_stamina: float = 100.0
 var is_dead: bool = false
 var is_invulnerable: bool = false
 var is_blocking: bool = false
+var is_guard_broken: bool = false
 var block_input_active: bool = false
 var can_attack: bool = true
+var can_dash: bool = true
+var is_dash_invulnerable: bool = false
+var current_weapon_index: int = 0
 
 var joystick_direction: Vector2 = Vector2.ZERO
 var facing_direction: Vector2 = Vector2.DOWN
 var locked_target: Node2D = null
 
-var right_hand_item: Equipment
-var left_hand_item: Equipment
+var right_hand_item: Node2D
+var left_hand_item: Node2D
 var joystick_node: Node
 var damage_tween: Tween
 
 var knockback_velocity: Vector2 = Vector2.ZERO
 var knockback_timer: float = 0.0
+var _camera_shake_strength: float = 0.0
+var _dash_tween: Tween
+var _dash_cooldown_remaining: float = 0.0
+var _stamina_regen_delay_timer: float = 0.0
+var _attack_lunge_velocity: Vector2 = Vector2.ZERO
+var _attack_lunge_timer: float = 0.0
 
 
 # ==================================================
@@ -133,9 +183,14 @@ var _dead_cleanup_started: bool = false
 @onready var right_socket: Marker2D = $RightHandPivot/EquipmentSocket
 
 @onready var state_machine: StateMachine = $StateMachine
+@onready var player_camera: Camera2D = get_node_or_null("Camera2D") as Camera2D
 
 
 signal health_changed(current_health: int, max_health: int)
+signal stamina_changed(current_stamina: float, max_stamina: float, is_guard_broken: bool)
+signal dash_cooldown_changed(remaining: float, total: float)
+signal weapon_changed(weapon_name: String, weapon_icon: Texture2D, weapon_index: int, weapon_count: int)
+signal player_died()
 
 
 # ==================================================
@@ -173,6 +228,11 @@ func _ready() -> void:
 	current_health = max_health
 	health_changed.emit(current_health, max_health)
 
+	max_stamina = maxf(max_stamina, 1.0)
+	current_stamina = max_stamina
+	stamina_changed.emit(current_stamina, max_stamina, is_guard_broken)
+	dash_cooldown_changed.emit(0.0, maxf(dash_cooldown, 0.05))
+
 	_setup_damage_shader()
 
 	joystick_node = get_tree().get_first_node_in_group("joystick")
@@ -180,7 +240,12 @@ func _ready() -> void:
 	if is_instance_valid(joystick_node):
 		_connect_joystick_signals()
 
-	if starting_right_hand_item != null:
+	if weapon_loadout.is_empty() and starting_right_hand_item != null:
+		weapon_loadout.append(starting_right_hand_item)
+
+	if not weapon_loadout.is_empty():
+		equip_weapon_index(0, false)
+	elif starting_right_hand_item != null:
 		equip_right_hand(starting_right_hand_item)
 
 	if starting_left_hand_item != null:
@@ -194,6 +259,10 @@ func _ready() -> void:
 # ==================================================
 
 func _process(delta: float) -> void:
+	_update_camera_shake(delta)
+	_update_dash_cooldown(delta)
+	_update_stamina_regen(delta)
+
 	if is_instance_valid(state_machine):
 		state_machine.update(delta)
 
@@ -213,6 +282,45 @@ func _physics_process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if is_dead or not is_instance_valid(state_machine):
 		return
+
+	if event.is_action_pressed("swap_weapon"):
+		swap_weapon()
+		return
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			var aim_vec := get_global_mouse_position() - global_position
+			if aim_vec.length_squared() > 4.0 and not is_blocking:
+				facing_direction = aim_vec.normalized()
+				if not combo_active:
+					_set_hand_pivots_for_facing_direction()
+			attack()
+			return
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed:
+				start_block()
+			else:
+				stop_block()
+			return
+
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key_event := event as InputEventKey
+		if key_event.keycode == KEY_J:
+			attack()
+			return
+		if key_event.keycode >= KEY_1 and key_event.keycode <= KEY_4:
+			var idx := int(key_event.keycode - KEY_1)
+			if idx < weapon_loadout.size() and idx != current_weapon_index:
+				if not (
+					state_machine.is_in_state("Attack")
+					or state_machine.is_in_state("Hurt")
+					or state_machine.is_in_state("Dash")
+					or state_machine.is_in_state("Dead")
+				):
+					equip_weapon_index(idx, true)
+					AudioManager.play_button_click()
+					return
 
 	state_machine.handle_input(event)
 
@@ -267,6 +375,30 @@ func _connect_joystick_signals() -> void:
 				unblock_callback
 			)
 
+	var dash_callback := Callable(self, "dash")
+	if joystick_node.has_signal("dash_pressed"):
+		if not joystick_node.is_connected(
+			"dash_pressed",
+			dash_callback
+		):
+			joystick_node.connect(
+				"dash_pressed",
+				dash_callback
+			)
+
+	var swap_callback := Callable(self, "swap_weapon")
+	if joystick_node.has_signal("swap_pressed"):
+		if not joystick_node.is_connected(
+			"swap_pressed",
+			swap_callback
+		):
+			joystick_node.connect(
+				"swap_pressed",
+				swap_callback
+			)
+
+	_sync_joystick_weapon_visual()
+
 
 func _on_joystick_moved(direction: Vector2) -> void:
 	joystick_direction = direction.limit_length(1.0)
@@ -311,17 +443,20 @@ func attack() -> void:
 
 
 func start_block() -> void:
-	if is_dead or is_blocking:
+	if is_dead:
 		return
 
-	# Do not interrupt the combo or the death state.
-	if (
-		state_machine.is_in_state("Attack")
-		or state_machine.is_in_state("Dead")
-	):
+	if state_machine.is_in_state("Dead"):
+		return
+
+	if is_guard_broken or current_stamina <= 0.5:
 		return
 
 	block_input_active = true
+
+	# Do not interrupt an active combo; AttackState checks block_input_active on finish.
+	if is_blocking or state_machine.is_in_state("Attack"):
+		return
 
 	# A block request received during Hurt is remembered.
 	if state_machine.is_in_state("Hurt"):
@@ -344,6 +479,189 @@ func stop_block() -> void:
 		state_machine.transition_to(
 			_get_locomotion_state_name()
 		)
+
+
+func dash() -> void:
+	if is_dead or not can_dash or not is_instance_valid(state_machine):
+		return
+
+	if (
+		state_machine.is_in_state("Dead")
+		or state_machine.is_in_state("Hurt")
+		or state_machine.is_in_state("Dash")
+	):
+		return
+
+	if state_machine.has_node("Dash"):
+		state_machine.transition_to("Dash")
+
+
+func _play_dash_visuals() -> void:
+	if _dash_tween != null and _dash_tween.is_valid():
+		_dash_tween.kill()
+	if is_instance_valid(body_pivot):
+		_dash_tween = create_tween()
+		body_pivot.modulate.a = 0.65
+		body_pivot.scale = Vector2(1.18, 0.84)
+		_dash_tween.tween_property(body_pivot, "scale", Vector2.ONE, maxf(dash_duration, 0.05))
+
+
+func _reset_dash_visuals() -> void:
+	if _dash_tween != null and _dash_tween.is_valid():
+		_dash_tween.kill()
+	if is_instance_valid(body_pivot):
+		body_pivot.modulate.a = 1.0
+		body_pivot.scale = Vector2.ONE
+
+
+func _start_dash_cooldown() -> void:
+	_dash_cooldown_remaining = maxf(dash_cooldown, 0.05)
+	can_dash = false
+	dash_cooldown_changed.emit(_dash_cooldown_remaining, maxf(dash_cooldown, 0.05))
+
+
+func _update_dash_cooldown(delta: float) -> void:
+	if is_dead or _dash_cooldown_remaining <= 0.0:
+		return
+	var total := maxf(dash_cooldown, 0.05)
+	_dash_cooldown_remaining = maxf(_dash_cooldown_remaining - delta, 0.0)
+	dash_cooldown_changed.emit(_dash_cooldown_remaining, total)
+	if _dash_cooldown_remaining <= 0.0:
+		can_dash = true
+
+
+func consume_stamina(amount: float) -> void:
+	if is_dead or amount <= 0.0:
+		return
+	current_stamina = maxf(current_stamina - amount, 0.0)
+	_stamina_regen_delay_timer = maxf(stamina_regen_delay, 0.0)
+	stamina_changed.emit(current_stamina, max_stamina, is_guard_broken)
+	if current_stamina <= 0.0 and is_blocking:
+		trigger_guard_break()
+
+
+func restore_stamina(amount: float) -> void:
+	if is_dead or amount <= 0.0:
+		return
+	current_stamina = minf(current_stamina + amount, max_stamina)
+	if is_guard_broken and current_stamina >= min_block_stamina:
+		is_guard_broken = false
+	stamina_changed.emit(current_stamina, max_stamina, is_guard_broken)
+
+
+func on_shield_absorbed_hit(was_parry: bool) -> void:
+	if was_parry:
+		restore_stamina(stamina_parry_refund)
+	else:
+		consume_stamina(stamina_block_hit_cost)
+
+
+func trigger_guard_break() -> void:
+	if is_dead or is_guard_broken:
+		return
+	is_guard_broken = true
+	block_input_active = false
+	stop_block()
+	_stamina_regen_delay_timer = maxf(stamina_regen_delay, 0.0)
+	add_camera_shake(8.0)
+
+	var scene := get_tree().current_scene
+	if scene != null:
+		FLOATING_DAMAGE.spawn(
+			scene,
+			global_position,
+			"GUARD BREAK!",
+			Color(1.0, 0.38, 0.18, 1.0),
+			18
+		)
+
+	stamina_changed.emit(current_stamina, max_stamina, is_guard_broken)
+	if is_instance_valid(state_machine) and not state_machine.is_in_state("Dead"):
+		state_machine.transition_to(
+			"Hurt",
+			{"duration": maxf(guard_break_stun_duration, 0.15)}
+		)
+
+
+func _update_stamina_regen(delta: float) -> void:
+	if is_dead or is_blocking:
+		return
+	if _stamina_regen_delay_timer > 0.0:
+		_stamina_regen_delay_timer = maxf(_stamina_regen_delay_timer - delta, 0.0)
+		return
+	if current_stamina < max_stamina:
+		current_stamina = minf(current_stamina + stamina_regen_per_second * delta, max_stamina)
+		if is_guard_broken and current_stamina >= min_block_stamina:
+			is_guard_broken = false
+		stamina_changed.emit(current_stamina, max_stamina, is_guard_broken)
+
+
+func swap_weapon() -> void:
+	if is_dead or weapon_loadout.size() <= 1 or not is_instance_valid(state_machine):
+		return
+	if (
+		state_machine.is_in_state("Attack")
+		or state_machine.is_in_state("Hurt")
+		or state_machine.is_in_state("Dash")
+		or state_machine.is_in_state("Dead")
+	):
+		return
+
+	var next_index := (current_weapon_index + 1) % weapon_loadout.size()
+	equip_weapon_index(next_index, true)
+	AudioManager.play_button_click()
+
+
+func equip_weapon_index(index: int, show_popup: bool = true) -> void:
+	if weapon_loadout.is_empty() or index < 0 or index >= weapon_loadout.size():
+		return
+	var target_scene: PackedScene = weapon_loadout[index]
+	if target_scene == null:
+		return
+
+	current_weapon_index = index
+	equip_right_hand(target_scene)
+	if is_blocking and is_instance_valid(right_hand_item):
+		right_hand_item.call("block")
+
+	var w_name := "Weapon"
+	var w_icon: Texture2D = null
+	if is_instance_valid(right_hand_item):
+		var name_val: Variant = right_hand_item.get("item_name")
+		if name_val != null:
+			w_name = String(name_val)
+		w_icon = right_hand_item.get("weapon_icon") as Texture2D
+
+	weapon_changed.emit(w_name, w_icon, current_weapon_index, weapon_loadout.size())
+	_sync_joystick_weapon_visual()
+	if show_popup and is_inside_tree():
+		var scene := get_tree().current_scene
+		if scene != null:
+			FLOATING_DAMAGE.spawn(
+				scene,
+				global_position,
+				w_name.to_upper(),
+				Color(0.95, 0.95, 0.95, 1.0),
+				14
+			)
+
+
+func add_camera_shake(amount: float) -> void:
+	_camera_shake_strength = clampf(maxf(_camera_shake_strength, amount), 0.0, 24.0)
+
+
+func _update_camera_shake(delta: float) -> void:
+	if not is_instance_valid(player_camera):
+		return
+	if _camera_shake_strength <= 0.05:
+		_camera_shake_strength = 0.0
+		player_camera.offset = Vector2.ZERO
+		return
+	player_camera.offset = Vector2(
+		randf_range(-_camera_shake_strength, _camera_shake_strength),
+		randf_range(-_camera_shake_strength, _camera_shake_strength)
+	)
+	_camera_shake_strength = move_toward(_camera_shake_strength, 0.0, camera_shake_decay * delta)
 
 
 func _transition_to_locomotion() -> void:
@@ -391,7 +709,12 @@ func _apply_state_movement(
 		if knockback_timer <= 0.0:
 			knockback_velocity = Vector2.ZERO
 	else:
-		velocity = direction * SPEED
+		if _attack_lunge_timer > 0.0:
+			_attack_lunge_timer = maxf(_attack_lunge_timer - delta, 0.0)
+			velocity = direction * (SPEED * 0.45) + _attack_lunge_velocity
+			_attack_lunge_velocity = _attack_lunge_velocity.move_toward(Vector2.ZERO, 1600.0 * delta)
+		else:
+			velocity = direction * SPEED
 
 	if (
 		update_facing
@@ -493,7 +816,10 @@ func _acquire_aim_lock_target() -> Node2D:
 		return null
 
 	var nearest_enemy: Node2D = null
-	var nearest_distance: float = maxf(aim_lock_range, 0.0)
+	var effective_range := aim_lock_range
+	if is_instance_valid(right_hand_item) and right_hand_item.has_method("get_effective_aim_range"):
+		effective_range = float(right_hand_item.call("get_effective_aim_range", aim_lock_range))
+	var nearest_distance: float = maxf(effective_range, 0.0)
 
 	for candidate in get_tree().get_nodes_in_group("enemy"):
 		if not candidate is Node2D:
@@ -561,43 +887,55 @@ func _clear_aim_lock() -> void:
 
 func equip_right_hand(scene: PackedScene) -> void:
 	if is_instance_valid(right_hand_item):
+		if right_hand_item.has_method("stop_action"):
+			right_hand_item.call("stop_action")
+		if right_hand_item.get_parent() == right_socket:
+			right_socket.remove_child(right_hand_item)
 		right_hand_item.queue_free()
 		right_hand_item = null
 
 	if scene == null:
 		return
 
-	var item := scene.instantiate() as Equipment
+	var item := scene.instantiate() as Node2D
 
-	if item == null:
+	if item == null or not is_instance_of(item, EQUIPMENT_SCRIPT):
 		push_error("Right-hand item must extend the Equipment class.")
+		if item != null:
+			item.queue_free()
 		return
 
 	right_socket.add_child(item)
 	right_hand_item = item
-	item.reset_pose()
+	item.call("reset_pose")
 
 
 func equip_left_hand(scene: PackedScene) -> void:
 	if is_instance_valid(left_hand_item):
+		if left_hand_item.has_method("stop_action"):
+			left_hand_item.call("stop_action")
+		if left_hand_item.get_parent() == left_socket:
+			left_socket.remove_child(left_hand_item)
 		left_hand_item.queue_free()
 		left_hand_item = null
 
 	if scene == null:
 		return
 
-	var item := scene.instantiate() as Equipment
+	var item := scene.instantiate() as Node2D
 
-	if item == null:
+	if item == null or not is_instance_of(item, EQUIPMENT_SCRIPT):
 		push_error("Left-hand item must extend the Equipment class.")
+		if item != null:
+			item.queue_free()
 		return
 
 	left_socket.add_child(item)
 	left_hand_item = item
-	item.reset_pose()
+	item.call("reset_pose")
 
 
-func _get_item_animation_player(item: Equipment) -> AnimationPlayer:
+func _get_item_animation_player(item: Node) -> AnimationPlayer:
 	if not is_instance_valid(item):
 		return null
 
@@ -680,7 +1018,7 @@ func _get_combo_animation_name(step: int) -> StringName:
 
 
 func _play_equipment_animation(
-	item: Equipment,
+	item: Node,
 	preferred_animation: StringName,
 	fallback_animation: StringName,
 	combo_number: int
@@ -832,7 +1170,7 @@ func take_damage(
 	bypass_invulnerability: bool = false,
 	apply_hit_knockback: bool = true
 ) -> bool:
-	if is_dead or amount <= 0:
+	if is_dead or amount <= 0 or is_dash_invulnerable:
 		return false
 
 	if _try_block_incoming_damage(attacker):
@@ -844,6 +1182,17 @@ func take_damage(
 	current_health = maxi(current_health - amount, 0)
 
 	health_changed.emit(current_health, max_health)
+	add_camera_shake(7.5)
+
+	var scene := get_tree().current_scene
+	if scene != null:
+		FLOATING_DAMAGE.spawn(
+			scene,
+			global_position,
+			"-%d" % amount,
+			Color(1.0, 0.28, 0.28, 1.0),
+			18
+		)
 
 	print(
 		"Player took %d damage. Health: %d/%d"
@@ -982,12 +1331,15 @@ func _enter_dead_state() -> void:
 	_dead_cleanup_started = true
 	is_dead = true
 	is_invulnerable = true
+	is_dash_invulnerable = false
 	block_input_active = false
 	is_blocking = false
 	combo_active = false
 	combo_window_open = false
 	combo_input_queued = false
 	can_attack = false
+	can_dash = false
+	_reset_dash_visuals()
 
 	_clear_aim_lock()
 
@@ -1017,6 +1369,7 @@ func _enter_dead_state() -> void:
 		left_hand_item = null
 
 	_finish_death_after_delay()
+	player_died.emit()
 
 
 func _finish_death_after_delay() -> void:
@@ -1025,24 +1378,36 @@ func _finish_death_after_delay() -> void:
 	if not is_inside_tree():
 		return
 
+	var has_death_handler := not player_died.get_connections().is_empty()
+	var is_online := NetworkClient.is_connected_to_server()
 	queue_free()
 
-	get_tree().call_deferred(
-		"change_scene_to_file",
-		"res://scenes/main_menu.tscn"
-	)
+	if is_online or not has_death_handler:
+		SceneManager.call_deferred("go_to_menu")
 
 
 func heal(amount: int) -> void:
 	if is_dead or amount <= 0:
 		return
 
+	var before := current_health
 	current_health = mini(
 		current_health + amount,
 		max_health
 	)
 
 	health_changed.emit(current_health, max_health)
+
+	var healed := current_health - before
+	var scene := get_tree().current_scene
+	if scene != null and healed > 0:
+		FLOATING_DAMAGE.spawn(
+			scene,
+			global_position,
+			"+%d HP" % healed,
+			Color(0.35, 0.95, 0.45, 1.0),
+			16
+		)
 
 	print(
 		"Player healed. Health: %d/%d"
@@ -1074,3 +1439,44 @@ func _play_animation(animation_name: String) -> void:
 
 func get_facing_direction() -> Vector2:
 	return facing_direction
+
+
+func trigger_attack_lunge(lunge_spd: float, duration: float = 0.11) -> void:
+	if lunge_spd <= 0.0 or facing_direction.length_squared() < 0.001:
+		return
+	_attack_lunge_velocity = facing_direction.normalized() * lunge_spd
+	_attack_lunge_timer = duration
+
+
+func clear_attack_lunge() -> void:
+	_attack_lunge_velocity = Vector2.ZERO
+	_attack_lunge_timer = 0.0
+
+
+func spawn_dash_afterimage() -> void:
+	var scene := get_tree().current_scene
+	if scene != null and is_instance_valid(body_sprite):
+		COMBAT_VFX.spawn_dash_ghost(
+			scene,
+			body_sprite,
+			body_sprite.global_position,
+			body_sprite.global_rotation,
+			body_sprite.global_scale
+		)
+
+
+func _sync_joystick_weapon_visual() -> void:
+	if not is_instance_valid(joystick_node) or not is_instance_valid(right_hand_item):
+		return
+	if joystick_node.has_method("set_attack_weapon_visual"):
+		var w_name := String(right_hand_item.get("item_name")) if right_hand_item.get("item_name") != null else "Weapon"
+		var w_icon := right_hand_item.get("weapon_icon") as Texture2D
+		var a_label := String(right_hand_item.get("action_label")) if right_hand_item.get("action_label") != null else "ATTACK"
+		var tint_val: Variant = right_hand_item.get("button_tint")
+		var tint: Color = tint_val if tint_val is Color else Color.WHITE
+		joystick_node.call("set_attack_weapon_visual", w_name, w_icon, a_label, tint)
+
+
+func _sync_joystick_attack_ready(ready: bool) -> void:
+	if is_instance_valid(joystick_node) and joystick_node.has_method("set_attack_ready_visual"):
+		joystick_node.call("set_attack_ready_visual", ready)
