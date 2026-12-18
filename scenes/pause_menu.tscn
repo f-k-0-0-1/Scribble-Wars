@@ -45,7 +45,7 @@ grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
 
 [node name="VBox" type="VBoxContainer" parent="Backdrop/Panel" unique_id=2101523413]
-custom_maximum_size = Vector2(370, 300)
+custom_maximum_size = Vector2(370, 440)
 layout_mode = 2
 size_flags_horizontal = 4
 size_flags_vertical = 4

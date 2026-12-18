@@ -4,6 +4,7 @@ signal exit_entered(player_node: Node2D)
 
 @export var target_scene_path: String = ""
 @export var floor_clear_heal: int = 25
+@export var auto_change_scene: bool = true
 
 var _triggered: bool = false
 var _elapsed: float = 0.0
@@ -45,4 +46,5 @@ func _on_body_entered(body: Node2D) -> void:
 		body.call("heal", floor_clear_heal)
 	AudioManager.play_button_click()
 	exit_entered.emit(body)
-	SceneManager.call_deferred("change_scene", target_scene_path)
+	if auto_change_scene:
+		SceneManager.call_deferred("change_scene", target_scene_path)

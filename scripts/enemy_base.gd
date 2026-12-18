@@ -5,6 +5,7 @@ extends CharacterBody2D
 
 const FLOATING_DAMAGE := preload("res://scripts/floating_damage.gd")
 const COMBAT_VFX := preload("res://scripts/combat_vfx.gd")
+const SQUAD_TACTICS := preload("res://scripts/squad_tactics.gd")
 
 signal enemy_defeated(enemy: Node2D)
 
@@ -37,7 +38,12 @@ var original_path: Path2D
 var patrol_direction: float = 1.0
 var patrol_active: bool = true
 
+var is_elite: bool = false
+var is_boss: bool = false
+var difficulty_scaled: bool = false
 var is_staggered: bool = false
+var _elite_aura: Polygon2D = null
+var _elite_crown: Sprite2D = null
 var _stagger_timer: float = 0.0
 var _stagger_tween: Tween = null
 var _base_body_scale: Vector2 = Vector2.ONE
@@ -99,6 +105,75 @@ func _init_health() -> void:
 	max_health = maxi(max_health, 1)
 	current_health = max_health
 	_setup_health_bar()
+
+
+func apply_difficulty_scaling(hp_mult: float, dmg_mult: float, atk_spd_mult: float) -> void:
+	if difficulty_scaled:
+		return
+	difficulty_scaled = true
+	if absf(hp_mult - 1.0) > 0.01:
+		max_health = maxi(roundi(float(max_health) * hp_mult), 1)
+		current_health = max_health
+		if is_instance_valid(_health_bar):
+			_health_bar.max_value = max_health
+			_health_bar.value = current_health
+	if absf(dmg_mult - 1.0) > 0.01:
+		for prop in [&"attack_damage", &"bullet_damage"]:
+			var cur_val: Variant = get(prop)
+			if cur_val != null:
+				set(prop, maxi(roundi(float(cur_val) * dmg_mult), 1))
+	if absf(atk_spd_mult - 1.0) > 0.01:
+		for cd_prop in [&"attack_cooldown", &"fire_interval", &"burst_telegraph_time"]:
+			var cur_cd: Variant = get(cd_prop)
+			if cur_cd != null:
+				set(cd_prop, maxf(float(cur_cd) / maxf(atk_spd_mult, 0.5), 0.16))
+
+
+func promote_to_elite() -> void:
+	if is_elite or is_boss or is_dead:
+		return
+	is_elite = true
+	add_to_group("elite")
+	set_meta("is_elite", true)
+	max_health = maxi(roundi(float(max_health) * 1.85), 1)
+	current_health = max_health
+	knockback_force *= 0.60
+	scale *= 1.18
+	for prop in [&"attack_damage", &"bullet_damage"]:
+		var cur_val: Variant = get(prop)
+		if cur_val != null:
+			set(prop, maxi(ceili(float(cur_val) * 1.25), 1))
+	if is_instance_valid(_health_bar):
+		_health_bar.size = Vector2(62.0, 9.0)
+		_health_bar.position = Vector2(-31.0, -5.0)
+		_health_bar.max_value = max_health
+		_health_bar.value = current_health
+		var fill_sb := _health_bar.get_theme_stylebox("fill")
+		if fill_sb is StyleBoxFlat:
+			(fill_sb as StyleBoxFlat).bg_color = Color(1.0, 0.68, 0.14, 1.0)
+
+	# Baked crimson/gold elite floor ring + crown badge (zero dynamic lights)
+	_elite_aura = Polygon2D.new()
+	_elite_aura.name = "EliteAuraRing"
+	_elite_aura.z_index = -2
+	var pts := PackedVector2Array()
+	for i in range(20):
+		var ang := TAU * float(i) / 20.0
+		pts.append(Vector2(cos(ang) * 32.0, sin(ang) * 20.0 + 10.0))
+	_elite_aura.polygon = pts
+	_elite_aura.color = Color(1.0, 0.68, 0.12, 0.28)
+	add_child(_elite_aura)
+
+	var hat_tex := load("res://assets/PNG/other (128px)/item_hat.png") as Texture2D
+	if hat_tex != null:
+		_elite_crown = Sprite2D.new()
+		_elite_crown.name = "EliteCrown"
+		_elite_crown.texture = hat_tex
+		_elite_crown.scale = Vector2(0.32, 0.32)
+		_elite_crown.position = Vector2(0.0, -34.0)
+		_elite_crown.modulate = Color(1.0, 0.85, 0.22, 1.0)
+		_elite_crown.z_index = 10
+		add_child(_elite_crown)
 
 
 func _setup_health_bar() -> void:
@@ -197,6 +272,7 @@ func compute_incoming_damage(raw_amount: int, attacker: Node2D) -> Dictionary:
 func apply_stagger(duration: float = 1.1) -> void:
 	if is_dead or duration <= 0.0:
 		return
+	SQUAD_TACTICS.release_attack_slot(self)
 	is_staggered = true
 	_stagger_timer = maxf(_stagger_timer, duration)
 	if is_instance_valid(_health_bar):
@@ -499,7 +575,12 @@ func _notify_network_death() -> void:
 		network_client.call("send_enemy_remove", network_enemy_id)
 
 
+func _compute_squad_flank_velocity(target: Node2D, wait_radius: float, orbit_speed: float) -> Vector2:
+	return SQUAD_TACTICS.compute_flank_and_separation(self, target, wait_radius, orbit_speed, 76.0)
+
+
 func _on_enemy_died() -> void:
+	SQUAD_TACTICS.release_attack_slot(self)
 	_end_stagger()
 	_notify_network_death()
 	var audio_manager := get_node_or_null("/root/AudioManager")

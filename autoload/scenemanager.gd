@@ -6,6 +6,7 @@ signal scene_changed(scene_path: String)
 const MAIN_MENU_PATH: String = "res://scenes/main_menu.tscn"
 const LOADING_SCREEN_PATH: String = "res://scenes/loading_screen.tscn"
 const FIRST_DUNGEON_PATH: String = "res://scenes/dungeon_01.tscn"
+const ENDLESS_ARENA_PATH: String = "res://scenes/dungeon_endless.tscn"
 const SERVER_LIST_PATH: String = "res://scenes/server_list.tscn"
 
 var target_level_path: String = ""
@@ -23,8 +24,17 @@ func save_floor_carryover(
 	enemies_defeated: int,
 	damage_taken: int,
 	elapsed_seconds: float,
-	floors_cleared: int
+	floors_cleared: int,
+	best_streak: int = 0,
+	shards: int = 0,
+	hazard_kills: int = 0,
+	run_gold: int = 0
 ) -> void:
+	var existing_perks: Array = get_run_perks()
+	var existing_dmg_mult := float(run_state.get("bonus_damage_mult", 1.0))
+	var existing_iron := bool(run_state.get("starter_iron", false))
+	var existing_loop := int(run_state.get("endless_loop", 0))
+	var existing_diff := String(run_state.get("difficulty", _get_saved_difficulty()))
 	run_state = {
 		"active": true,
 		"player_health": player_health,
@@ -33,7 +43,54 @@ func save_floor_carryover(
 		"damage_taken": damage_taken,
 		"elapsed_seconds": elapsed_seconds,
 		"floors_cleared": floors_cleared,
+		"best_streak": best_streak,
+		"shards": shards,
+		"hazard_kills": hazard_kills,
+		"run_gold": run_gold,
+		"bonus_damage_mult": existing_dmg_mult,
+		"starter_iron": existing_iron,
+		"endless_loop": existing_loop,
+		"difficulty": existing_diff,
+		"perks": existing_perks,
 	}
+
+
+func _get_saved_difficulty() -> String:
+	var sv := get_node_or_null("/root/SaveManager")
+	if sv != null and sv.get("selected_difficulty") != null:
+		return String(sv.get("selected_difficulty"))
+	return "normal"
+
+
+func get_endless_loop() -> int:
+	return maxi(int(run_state.get("endless_loop", 0)), 0)
+
+
+func get_difficulty() -> String:
+	return String(run_state.get("difficulty", _get_saved_difficulty()))
+
+
+func advance_endless_loop() -> void:
+	run_state["active"] = true
+	run_state["endless_loop"] = get_endless_loop() + 1
+	change_scene(FIRST_DUNGEON_PATH)
+
+
+func add_run_perk(perk_id: String) -> void:
+	var perks: Array = get_run_perks()
+	if not perks.has(perk_id):
+		perks.append(perk_id)
+	run_state["perks"] = perks
+	run_state["active"] = true
+
+
+func get_run_perks() -> Array:
+	var perks: Variant = run_state.get("perks", [])
+	return perks.duplicate() if perks is Array else []
+
+
+func has_run_perk(perk_id: String) -> bool:
+	return get_run_perks().has(perk_id)
 
 
 func get_run_state() -> Dictionary:
@@ -52,7 +109,18 @@ func go_to_menu() -> void:
 
 func start_new_game() -> void:
 	reset_run_state()
+	run_state["difficulty"] = _get_saved_difficulty()
+	run_state["endless_loop"] = 0
+	run_state["endless_mode"] = false
 	change_scene(FIRST_DUNGEON_PATH)
+
+
+func start_endless_game() -> void:
+	reset_run_state()
+	run_state["difficulty"] = _get_saved_difficulty()
+	run_state["endless_loop"] = 0
+	run_state["endless_mode"] = true
+	change_scene(ENDLESS_ARENA_PATH)
 
 func go_to_server_list() -> void:
 	change_scene(SERVER_LIST_PATH)

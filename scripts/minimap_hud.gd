@@ -96,6 +96,18 @@ func _draw() -> void:
 			var pt := _world_to_minimap((brk as Node2D).global_position, map_rect)
 			draw_rect(Rect2(pt - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), Color(0.88, 0.68, 0.3, 0.85))
 
+	# Treasure Chests (gold squares)
+	for ch in tree.get_nodes_in_group("chests"):
+		if is_instance_valid(ch) and ch is Node2D and ch.get("is_opened") != true:
+			var pt := _world_to_minimap((ch as Node2D).global_position, map_rect)
+			draw_rect(Rect2(pt - Vector2(2.5, 2.5), Vector2(5.0, 5.0)), Color(1.0, 0.85, 0.22, 0.95))
+
+	# Field Merchant (bright cyan-gold marker)
+	for merch in tree.get_nodes_in_group("merchants"):
+		if is_instance_valid(merch) and merch is Node2D:
+			var pt := _world_to_minimap((merch as Node2D).global_position, map_rect)
+			draw_circle(pt, 3.6, Color(0.32, 0.95, 1.0, 0.95))
+
 	# Enemies (red dots)
 	for en in tree.get_nodes_in_group("enemy"):
 		if is_instance_valid(en) and en is Node2D and not en.is_queued_for_deletion():

@@ -1,5 +1,7 @@
 extends Control
 
+const UI_THEME := preload("res://scripts/ui_theme.gd")
+
 const TEST_SERVER_NAME := "Scribble Wars Test Server"
 const TEST_SERVER_IP := "147.185.221.218"
 const TEST_SERVER_PORT := 29983
@@ -14,24 +16,63 @@ var status_label: Label
 
 
 func _ready() -> void:
-	title_label.text = "Browse Servers"
+	title_label.text = "BROWSE SERVERS"
+	UI_THEME.style_label(title_label, 28, UI_THEME.COL_INK_DARK, Color(1, 1, 1, 0.85), 4)
 
-	server_1.text = "%s | Join test server" % TEST_SERVER_NAME
-	server_2.text = "More servers coming soon"
-	server_3.text = "More servers coming soon"
+	var vbox := get_node_or_null("VBoxContainer") as VBoxContainer
+	if vbox != null:
+		vbox.offset_left = -340.0
+		vbox.offset_right = 340.0
+		vbox.add_theme_constant_override("separation", 14)
+
+	server_1.text = "%s  •  JOIN TEST SERVER" % TEST_SERVER_NAME
+	server_2.text = "EU / NA RELAY SERVERS  •  COMING SOON"
+	server_3.text = "ASIA RELAY SERVERS  •  COMING SOON"
+
+	for btn in [server_1, server_2, server_3]:
+		if is_instance_valid(btn):
+			btn.custom_minimum_size = Vector2(0.0, 54.0)
+
+	UI_THEME.style_button(
+		server_1,
+		UI_THEME.COL_GOLD,
+		Color(1.0, 0.85, 0.38, 1.0),
+		Color(0.84, 0.66, 0.16, 1.0),
+		UI_THEME.COL_INK_DARK,
+		18,
+		UI_THEME.COL_INK_DARK
+	)
+	for soon_btn in [server_2, server_3]:
+		UI_THEME.style_button(
+			soon_btn,
+			Color(0.78, 0.76, 0.71, 0.82),
+			Color(0.78, 0.76, 0.71, 0.82),
+			Color(0.78, 0.76, 0.71, 0.82),
+			UI_THEME.COL_MUTED_TEXT,
+			16,
+			UI_THEME.COL_MUTED_TEXT
+		)
 
 	server_2.disabled = true
 	server_3.disabled = true
+
+	back_button.custom_minimum_size = Vector2(220.0, 48.0)
+	UI_THEME.style_button(
+		back_button,
+		UI_THEME.COL_SLATE_CARD,
+		Color(0.24, 0.28, 0.38, 1.0),
+		Color(0.14, 0.16, 0.24, 1.0),
+		UI_THEME.COL_PARCHMENT,
+		16,
+		UI_THEME.COL_GOLD
+	)
 
 	status_label = Label.new()
 	status_label.name = "ConnectionStatus"
 	status_label.text = "Select a server to connect."
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_label.add_theme_color_override(
-		"font_color",
-		Color(0.2, 0.2, 0.2)
-	)
+	UI_THEME.style_label(status_label, 14, UI_THEME.COL_INK_DARK)
 
 	$VBoxContainer.add_child(status_label)
 	$VBoxContainer.move_child(

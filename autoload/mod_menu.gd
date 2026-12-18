@@ -1,16 +1,22 @@
 extends CanvasLayer
 ## Developer Mod Menu unlocked with secret code "predator"
-## (type "predator" anywhere on keyboard or click DEV -> enter "predator").
+## (type "predator" anywhere on keyboard or click DEV -> enter "predator", toggle with F9).
 
 const DEV_CODE := "predator"
 const HUD_FONT: Font = preload("res://fonts/EightBitDragon-anqx.ttf")
-const BUTTON_STYLE: StyleBox = preload("res://resources/button_style.tres")
+const UI_THEME := preload("res://scripts/ui_theme.gd")
+const PERK_CATALOG := preload("res://scripts/perk_catalog.gd")
+const PERK_DRAFT_SCRIPT := preload("res://scripts/perk_draft_overlay.gd")
+const SHOP_OVERLAY_SCRIPT := preload("res://scripts/shop_overlay.gd")
+const TREASURE_CHEST_SCRIPT := preload("res://scripts/treasure_chest.gd")
+const BOSS_WARLORD_SCRIPT := preload("res://scripts/boss_warlord.gd")
 
 const SPEAR_SCENE: PackedScene = preload("res://scenes/SpearEnemy.tscn")
 const DUAL_AXE_SCENE: PackedScene = preload("res://scenes/DualAxeEnemy.tscn")
 const ARCHER_SCENE: PackedScene = preload("res://scenes/ArcherEnemy.tscn")
 const GUNNER_SCENE: PackedScene = preload("res://scenes/GunnerEnemy.tscn")
 const HEALTH_PICKUP_SCENE: PackedScene = preload("res://scenes/health_pickup.tscn")
+const EXPLOSIVE_BARREL_SCENE: PackedScene = preload("res://scenes/explosive_barrel.tscn")
 
 # Persistent mod flags across scenes/floors
 var is_unlocked: bool = false
@@ -20,6 +26,27 @@ var zero_cooldowns: bool = false
 var no_knockback: bool = false
 var always_counter_crit: bool = false
 var one_hit_kill: bool = false
+var infinite_ammo: bool = false
+var instant_bow_charge: bool = false
+var infinite_flasks: bool = false
+var noclip: bool = false:
+	set(v):
+		noclip = v
+		_apply_noclip_state()
+
+var infinite_shards: bool = false:
+	set(v):
+		infinite_shards = v
+		_refresh_live_economy_uis()
+
+var infinite_gold: bool = false:
+	set(v):
+		infinite_gold = v
+		_refresh_live_economy_uis()
+
+var loot_mult_10x: bool = false
+var pickup_magnet: bool = false
+
 var ai_freeze: bool = false
 var disable_traps: bool = false
 var ambient_particles: bool = true
@@ -49,15 +76,24 @@ var _code_input: LineEdit = null
 var _code_status: Label = null
 var _toast_label: Label = null
 var _fps_label: Label = null
+var _econ_status_lbl: Label = null
 var _tab_container: TabContainer = null
 
-# Control bindings for resetting UI state cleanly
+# Control bindings for syncing UI state cleanly
 var _chk_god: CheckButton
 var _chk_stam: CheckButton
 var _chk_cd: CheckButton
 var _chk_ohk: CheckButton
 var _chk_nokb: CheckButton
 var _chk_crit: CheckButton
+var _chk_ammo: CheckButton
+var _chk_bow: CheckButton
+var _chk_flask: CheckButton
+var _chk_noclip: CheckButton
+var _chk_inf_shards: CheckButton
+var _chk_inf_gold: CheckButton
+var _chk_loot10x: CheckButton
+var _chk_magnet: CheckButton
 var _chk_freeze: CheckButton
 var _chk_traps: CheckButton
 var _chk_particles: CheckButton
@@ -147,7 +183,9 @@ func _process(delta: float) -> void:
 
 	var player := tree.get_first_node_in_group("player") as Node2D
 	if is_instance_valid(player) and player.get("is_dead") != true:
-		player.set("SPEED", 300.0 * move_speed_mult)
+		var base_spd_val: Variant = player.get("base_move_speed")
+		var base_spd: float = float(base_spd_val) if base_spd_val != null else 300.0
+		player.set("SPEED", base_spd * move_speed_mult)
 
 		if infinite_stamina:
 			var max_stam: Variant = player.get("max_stamina")
@@ -169,6 +207,34 @@ func _process(delta: float) -> void:
 		if always_counter_crit and float(player.get("_counter_empower_timer")) < 0.5:
 			player.set("_counter_empower_timer", 1.5)
 
+		if infinite_ammo:
+			var weapon: Variant = player.get("right_hand_item")
+			if is_instance_valid(weapon):
+				if weapon.get("is_reloading") == true:
+					weapon.set("is_reloading", false)
+					weapon.set("_reload_elapsed", 0.0)
+				var max_a: Variant = weapon.get("max_ammo")
+				if max_a != null:
+					weapon.set("current_ammo", int(max_a))
+					weapon.set("next_shot_overcharged", true)
+					if weapon.get("overdrive_mag") != null:
+						weapon.set("overdrive_mag", true)
+					if player.has_method("_sync_weapon_badge"):
+						player.call("_sync_weapon_badge")
+
+		if infinite_flasks:
+			var cur_fl: Variant = player.get("flask_charges")
+			var max_fl: Variant = player.get("max_flask_charges")
+			if cur_fl != null and max_fl != null and int(cur_fl) < int(max_fl):
+				player.set("flask_charges", int(max_fl))
+				player.emit_signal("flask_changed", int(max_fl), int(max_fl), int(player.get("flask_heal_amount")))
+
+		if noclip:
+			_apply_noclip_state_for_player(player)
+
+		if pickup_magnet and not tree.paused:
+			_pull_pickups_to_player(tree, player, delta)
+
 		var cam := player.get("player_camera") as Camera2D
 		if is_instance_valid(cam):
 			cam.zoom = Vector2(camera_zoom, camera_zoom)
@@ -178,6 +244,45 @@ func _process(delta: float) -> void:
 		var atmo := scene.get_node_or_null("AtmosphereController")
 		if is_instance_valid(atmo) and atmo.has_method("set_particles_enabled"):
 			atmo.call("set_particles_enabled", ambient_particles)
+
+
+func _apply_noclip_state() -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	var player := tree.get_first_node_in_group("player") as Node2D
+	if is_instance_valid(player):
+		_apply_noclip_state_for_player(player)
+
+
+func _apply_noclip_state_for_player(player: Node2D) -> void:
+	if not is_instance_valid(player) or player.get("is_dead") == true:
+		return
+	var body := player as CollisionObject2D
+	if body == null:
+		return
+	if noclip:
+		if not body.has_meta("_dev_orig_mask"):
+			body.set_meta("_dev_orig_mask", body.collision_mask)
+		body.collision_mask = 0
+	elif body.has_meta("_dev_orig_mask"):
+		body.collision_mask = int(body.get_meta("_dev_orig_mask"))
+		body.remove_meta("_dev_orig_mask")
+
+
+func _pull_pickups_to_player(tree: SceneTree, player: Node2D, delta: float) -> void:
+	var pull_step := 760.0 * delta
+	for c in tree.get_nodes_in_group("currency_pickups"):
+		if is_instance_valid(c) and c is Node2D:
+			var n := c as Node2D
+			n.global_position = n.global_position.move_toward(player.global_position, pull_step)
+	var cur_hp: Variant = player.get("current_health")
+	var max_hp: Variant = player.get("max_health")
+	if cur_hp != null and max_hp != null and int(cur_hp) < int(max_hp):
+		for p in tree.get_nodes_in_group("pickups"):
+			if is_instance_valid(p) and p is Node2D:
+				var pn := p as Node2D
+				pn.global_position = pn.global_position.move_toward(player.global_position, pull_step)
 
 
 func get_target_time_scale() -> float:
@@ -241,6 +346,7 @@ func open_menu() -> void:
 	_update_panel_bounds()
 	get_tree().paused = true
 	_sync_controls_from_state()
+	_refresh_econ_status_label()
 
 
 func close_menu(force_unpause: bool = false) -> void:
@@ -266,16 +372,16 @@ func _update_panel_bounds() -> void:
 		return
 	var sz := vp.get_visible_rect().size
 	if is_instance_valid(_panel):
-		var pw := clampf(sz.x * 0.84, 340.0, 540.0)
-		var ph := clampf(sz.y * 0.82, 280.0, 390.0)
+		var pw := clampf(sz.x * 0.86, 360.0, 620.0)
+		var ph := clampf(sz.y * 0.84, 300.0, 445.0)
 		_panel.set_anchors_preset(Control.PRESET_CENTER)
 		_panel.offset_left = -pw * 0.5
 		_panel.offset_top = -ph * 0.5
 		_panel.offset_right = pw * 0.5
 		_panel.offset_bottom = ph * 0.5
 	if is_instance_valid(_code_dialog):
-		var cw := clampf(sz.x * 0.80, 280.0, 380.0)
-		var ch := clampf(sz.y * 0.55, 190.0, 220.0)
+		var cw := clampf(sz.x * 0.80, 280.0, 390.0)
+		var ch := clampf(sz.y * 0.55, 195.0, 230.0)
 		_code_dialog.set_anchors_preset(Control.PRESET_CENTER)
 		_code_dialog.offset_left = -cw * 0.5
 		_code_dialog.offset_top = -ch * 0.5
@@ -304,6 +410,7 @@ func _on_code_submitted(entered: String = "") -> void:
 		_panel.visible = true
 		_update_panel_bounds()
 		_sync_controls_from_state()
+		_refresh_econ_status_label()
 	else:
 		_code_status.text = "INVALID CODE"
 		var am := get_node_or_null("/root/AudioManager")
@@ -318,6 +425,14 @@ func reset_all_mods() -> void:
 	no_knockback = false
 	always_counter_crit = false
 	one_hit_kill = false
+	infinite_ammo = false
+	instant_bow_charge = false
+	infinite_flasks = false
+	noclip = false
+	infinite_shards = false
+	infinite_gold = false
+	loot_mult_10x = false
+	pickup_magnet = false
 	ai_freeze = false
 	disable_traps = false
 	ambient_particles = true
@@ -329,6 +444,7 @@ func reset_all_mods() -> void:
 	camera_zoom = 1.0
 	Engine.time_scale = 1.0
 	_sync_controls_from_state()
+	_refresh_econ_status_label()
 	_show_toast("ALL MODS RESET")
 
 
@@ -339,6 +455,14 @@ func _sync_controls_from_state() -> void:
 	_chk_ohk.button_pressed = one_hit_kill
 	_chk_nokb.button_pressed = no_knockback
 	_chk_crit.button_pressed = always_counter_crit
+	_chk_ammo.button_pressed = infinite_ammo
+	_chk_bow.button_pressed = instant_bow_charge
+	_chk_flask.button_pressed = infinite_flasks
+	_chk_noclip.button_pressed = noclip
+	_chk_inf_shards.button_pressed = infinite_shards
+	_chk_inf_gold.button_pressed = infinite_gold
+	_chk_loot10x.button_pressed = loot_mult_10x
+	_chk_magnet.button_pressed = pickup_magnet
 	_chk_freeze.button_pressed = ai_freeze
 	_chk_traps.button_pressed = disable_traps
 	_chk_particles.button_pressed = ambient_particles
@@ -356,6 +480,42 @@ func _sync_controls_from_state() -> void:
 	_lbl_zoom.text = "Camera Zoom: %.2fx" % camera_zoom
 
 
+func _refresh_econ_status_label() -> void:
+	if not is_instance_valid(_econ_status_lbl):
+		return
+	var sv := get_node_or_null("/root/SaveManager")
+	var tree := get_tree()
+	var scene := tree.current_scene if tree != null else null
+	var shards_txt := "INF" if infinite_shards else str(int(sv.call("get_shards")) if sv != null and sv.has_method("get_shards") else 0)
+	var gold_val: int = int(scene.get("_run_gold")) if is_instance_valid(scene) and scene.get("_run_gold") != null else 0
+	var gold_txt := "INF" if infinite_gold else str(gold_val)
+	var sm := get_node_or_null("/root/SceneManager")
+	var perk_count: int = (sm.call("get_run_perks") as Array).size() if sm != null and sm.has_method("get_run_perks") else 0
+	var weap_count: int = (sv.call("get_unlocked_weapons") as Array).size() if sv != null and sv.has_method("get_unlocked_weapons") else 1
+	_econ_status_lbl.text = "SHARDS: %s   •   GOLD: %s   •   WEAPONS: %d/5   •   PERKS: %d" % [
+		shards_txt, gold_txt, weap_count, perk_count
+	]
+
+
+func _refresh_live_economy_uis() -> void:
+	_refresh_econ_status_label()
+	var tree := get_tree()
+	if tree == null:
+		return
+	var scene := tree.current_scene
+	if is_instance_valid(scene):
+		if scene.has_method("_refresh_currency_hud"):
+			scene.call("_refresh_currency_hud")
+		if scene.has_method("_refresh_shop_header"):
+			scene.call("_refresh_shop_header")
+		var shop := scene.get_node_or_null("ShopOverlay")
+		if is_instance_valid(shop) and shop.has_method("refresh"):
+			shop.call("refresh")
+	for fm in tree.get_nodes_in_group("field_merchant"):
+		if is_instance_valid(fm) and fm.has_method("_refresh_bar"):
+			fm.call("_refresh_bar")
+
+
 func _show_toast(msg: String) -> void:
 	if not is_instance_valid(_toast_label):
 		return
@@ -363,6 +523,7 @@ func _show_toast(msg: String) -> void:
 	_toast_label.visible = true
 	_toast_label.modulate.a = 1.0
 	var tw := _toast_label.create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw.tween_interval(1.4)
 	tw.tween_property(_toast_label, "modulate:a", 0.0, 0.35)
 	tw.tween_callback(func() -> void:
@@ -379,7 +540,7 @@ func _build_ui() -> void:
 	_backdrop = ColorRect.new()
 	_backdrop.name = "ModBackdrop"
 	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_backdrop.color = Color(0.03, 0.04, 0.06, 0.45)
+	_backdrop.color = Color(0.03, 0.04, 0.07, 0.55)
 	_backdrop.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			if is_instance_valid(_panel) and _panel.visible:
@@ -393,16 +554,12 @@ func _build_ui() -> void:
 	_toast_label.name = "ModToast"
 	_toast_label.anchor_left = 0.5
 	_toast_label.anchor_right = 0.5
-	_toast_label.offset_left = -220.0
-	_toast_label.offset_top = 36.0
-	_toast_label.offset_right = 220.0
+	_toast_label.offset_left = -250.0
+	_toast_label.offset_top = 34.0
+	_toast_label.offset_right = 250.0
 	_toast_label.offset_bottom = 72.0
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast_label.add_theme_font_override("font", HUD_FONT)
-	_toast_label.add_theme_font_size_override("font_size", 18)
-	_toast_label.add_theme_color_override("font_color", Color(0.45, 0.96, 1.0, 1.0))
-	_toast_label.add_theme_color_override("font_outline_color", Color(0.06, 0.06, 0.08, 1.0))
-	_toast_label.add_theme_constant_override("outline_size", 5)
+	UI_THEME.style_label(_toast_label, 17, UI_THEME.COL_CYAN, UI_THEME.COL_INK_DARK, 5)
 	_toast_label.visible = false
 	add_child(_toast_label)
 
@@ -416,11 +573,7 @@ func _build_ui() -> void:
 	_fps_label.offset_bottom = 34.0
 	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_fps_label.add_theme_font_override("font", HUD_FONT)
-	_fps_label.add_theme_font_size_override("font_size", 14)
-	_fps_label.add_theme_color_override("font_color", Color(0.42, 0.96, 0.55, 1.0))
-	_fps_label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08, 1.0))
-	_fps_label.add_theme_constant_override("outline_size", 4)
+	UI_THEME.style_label(_fps_label, 14, UI_THEME.COL_EMERALD, UI_THEME.COL_INK_DARK, 4)
 	_fps_label.visible = false
 	add_child(_fps_label)
 
@@ -428,30 +581,19 @@ func _build_ui() -> void:
 	_build_mod_panel()
 
 
-func _make_panel_style(bg: Color = Color(0.11, 0.12, 0.16, 0.96), border: Color = Color(0.42, 0.88, 1.0, 0.9)) -> StyleBoxFlat:
-	var st := StyleBoxFlat.new()
-	st.bg_color = bg
-	st.border_width_left = 3
-	st.border_width_top = 3
-	st.border_width_right = 3
-	st.border_width_bottom = 3
-	st.border_color = border
-	st.corner_radius_top_left = 12
-	st.corner_radius_top_right = 12
-	st.corner_radius_bottom_right = 12
-	st.corner_radius_bottom_left = 12
-	return st
+func _make_panel_style(bg: Color = UI_THEME.COL_SLATE_CARD, border: Color = UI_THEME.COL_CYAN) -> StyleBoxFlat:
+	return UI_THEME.make_panel_style(bg, border, 3, 14, 10)
 
 
 func _build_code_dialog() -> void:
 	var box := PanelContainer.new()
 	box.name = "DevCodeDialog"
 	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.offset_left = -200.0
-	box.offset_top = -120.0
-	box.offset_right = 200.0
-	box.offset_bottom = 120.0
-	box.add_theme_stylebox_override("panel", _make_panel_style())
+	box.offset_left = -195.0
+	box.offset_top = -115.0
+	box.offset_right = 195.0
+	box.offset_bottom = 115.0
+	box.add_theme_stylebox_override("panel", _make_panel_style(UI_THEME.COL_SLATE_CARD, UI_THEME.COL_CYAN))
 	_backdrop.add_child(box)
 	_code_dialog = box
 
@@ -469,9 +611,7 @@ func _build_code_dialog() -> void:
 	var title := Label.new()
 	title.text = "DEVELOPER ACCESS"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_override("font", HUD_FONT)
-	title.add_theme_font_size_override("font_size", 18)
-	title.add_theme_color_override("font_color", Color(0.45, 0.95, 1.0, 1.0))
+	UI_THEME.style_label(title, 18, UI_THEME.COL_CYAN)
 	vb.add_child(title)
 
 	_code_input = LineEdit.new()
@@ -484,16 +624,14 @@ func _build_code_dialog() -> void:
 
 	_code_status = Label.new()
 	_code_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_code_status.add_theme_font_override("font", HUD_FONT)
-	_code_status.add_theme_font_size_override("font_size", 13)
-	_code_status.add_theme_color_override("font_color", Color(1.0, 0.35, 0.35, 1.0))
+	UI_THEME.style_label(_code_status, 13, UI_THEME.COL_CRIMSON)
 	vb.add_child(_code_status)
 
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 12)
 	vb.add_child(hb)
 
-	var unlock_btn := _make_action_btn("UNLOCK", func() -> void: _on_code_submitted())
+	var unlock_btn := _make_action_btn("UNLOCK", func() -> void: _on_code_submitted(), UI_THEME.COL_CYAN, UI_THEME.COL_INK_DARK)
 	unlock_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(unlock_btn)
 
@@ -506,12 +644,12 @@ func _build_mod_panel() -> void:
 	_panel = PanelContainer.new()
 	_panel.name = "ModPanel"
 	_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_panel.offset_left = -270.0
-	_panel.offset_top = -195.0
-	_panel.offset_right = 270.0
-	_panel.offset_bottom = 195.0
+	_panel.offset_left = -305.0
+	_panel.offset_top = -220.0
+	_panel.offset_right = 305.0
+	_panel.offset_bottom = 220.0
 	_panel.clip_contents = true
-	_panel.add_theme_stylebox_override("panel", _make_panel_style())
+	_panel.add_theme_stylebox_override("panel", _make_panel_style(UI_THEME.COL_SLATE_CARD, UI_THEME.COL_CYAN))
 	_backdrop.add_child(_panel)
 
 	var margin := MarginContainer.new()
@@ -531,24 +669,40 @@ func _build_mod_panel() -> void:
 	root_vb.add_child(header)
 
 	var title := Label.new()
-	title.text = "PREDATOR MODS"
+	title.text = "PREDATOR DEV SUITE"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_override("font", HUD_FONT)
-	title.add_theme_font_size_override("font_size", 16)
-	title.add_theme_color_override("font_color", Color(0.45, 0.96, 1.0, 1.0))
+	UI_THEME.style_label(title, 16, UI_THEME.COL_CYAN)
 	header.add_child(title)
 
-	header.add_child(_make_action_btn("RESET", reset_all_mods))
-	header.add_child(_make_action_btn("RESUME", func() -> void: close_menu(true)))
+	header.add_child(_make_action_btn("RESET", reset_all_mods, UI_THEME.COL_CRIMSON, Color.WHITE))
+	header.add_child(_make_action_btn("RESUME", func() -> void: close_menu(true), UI_THEME.COL_EMERALD, Color.WHITE))
 	header.add_child(_make_action_btn("BACK", func() -> void: close_menu(false)))
+
+	# Live economy telemetry bar
+	var econ_bar := PanelContainer.new()
+	econ_bar.add_theme_stylebox_override("panel", UI_THEME.make_panel_style(Color(0.08, 0.10, 0.15, 0.96), UI_THEME.COL_GOLD, 2, 8, 2))
+	root_vb.add_child(econ_bar)
+
+	var econ_pad := MarginContainer.new()
+	econ_pad.add_theme_constant_override("margin_left", 10)
+	econ_pad.add_theme_constant_override("margin_right", 10)
+	econ_pad.add_theme_constant_override("margin_top", 4)
+	econ_pad.add_theme_constant_override("margin_bottom", 4)
+	econ_bar.add_child(econ_pad)
+
+	_econ_status_lbl = Label.new()
+	_econ_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UI_THEME.style_label(_econ_status_lbl, 11, UI_THEME.COL_GOLD)
+	econ_pad.add_child(_econ_status_lbl)
 
 	_tab_container = TabContainer.new()
 	_tab_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_tab_container.add_theme_font_override("font", HUD_FONT)
-	_tab_container.add_theme_font_size_override("font_size", 13)
+	_tab_container.add_theme_font_size_override("font_size", 12)
 	root_vb.add_child(_tab_container)
 
 	_build_player_tab()
+	_build_economy_tab()
 	_build_combat_spawn_tab()
 	_build_world_warp_tab()
 
@@ -566,13 +720,21 @@ func _make_scroll_page(tab_title: String) -> VBoxContainer:
 	return vb
 
 
+func _make_section_label(parent: Control, text_str: String, color: Color = UI_THEME.COL_GOLD) -> void:
+	var lbl := Label.new()
+	lbl.text = text_str
+	UI_THEME.style_label(lbl, 12, color)
+	parent.add_child(lbl)
+
+
 func _make_toggle(parent: Control, label_text: String, initial: bool, on_toggle: Callable) -> CheckButton:
 	var cb := CheckButton.new()
 	cb.text = label_text
 	cb.button_pressed = initial
 	cb.focus_mode = Control.FOCUS_NONE
 	cb.add_theme_font_override("font", HUD_FONT)
-	cb.add_theme_font_size_override("font_size", 13)
+	cb.add_theme_font_size_override("font_size", 12)
+	cb.add_theme_color_override("font_color", UI_THEME.COL_PARCHMENT)
 	cb.toggled.connect(on_toggle)
 	parent.add_child(cb)
 	return cb
@@ -585,9 +747,7 @@ func _make_slider(parent: Control, label_text: String, min_v: float, max_v: floa
 
 	var lbl := Label.new()
 	lbl.text = label_text
-	lbl.add_theme_font_override("font", HUD_FONT)
-	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96, 1.0))
+	UI_THEME.style_label(lbl, 12, UI_THEME.COL_PARCHMENT)
 	row.add_child(lbl)
 
 	var sld := HSlider.new()
@@ -600,17 +760,19 @@ func _make_slider(parent: Control, label_text: String, min_v: float, max_v: floa
 	return {"slider": sld, "label": lbl}
 
 
-func _make_action_btn(label_text: String, cb: Callable) -> Button:
+func _make_action_btn(
+	label_text: String,
+	cb: Callable,
+	bg_col: Color = UI_THEME.COL_PARCHMENT_CARD,
+	font_col: Color = UI_THEME.COL_INK_DARK
+) -> Button:
 	var btn := Button.new()
 	btn.text = label_text
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(72, 32)
-	btn.add_theme_font_override("font", HUD_FONT)
-	btn.add_theme_font_size_override("font_size", 12)
-	btn.add_theme_color_override("font_color", Color(0.14, 0.14, 0.16, 1.0))
-	btn.add_theme_stylebox_override("normal", BUTTON_STYLE)
-	btn.add_theme_stylebox_override("hover", BUTTON_STYLE)
-	btn.add_theme_stylebox_override("pressed", BUTTON_STYLE)
+	btn.custom_minimum_size = Vector2(74, 32)
+	var hover_c := bg_col.lightened(0.14)
+	var press_c := bg_col.darkened(0.14)
+	UI_THEME.style_button(btn, bg_col, hover_c, press_c, font_col, 11, UI_THEME.COL_INK_DARK)
 	btn.pressed.connect(cb)
 	return btn
 
@@ -618,9 +780,11 @@ func _make_action_btn(label_text: String, cb: Callable) -> Button:
 func _build_player_tab() -> void:
 	var vb := _make_scroll_page("PLAYER")
 
+	_make_section_label(vb, "COMBAT & SURVIVAL MODS", UI_THEME.COL_CYAN)
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 2)
 	vb.add_child(grid)
 
 	_chk_god = _make_toggle(grid, "God Mode (Invincible)", god_mode, func(v: bool) -> void: god_mode = v)
@@ -629,6 +793,10 @@ func _build_player_tab() -> void:
 	_chk_nokb = _make_toggle(grid, "No Knockback", no_knockback, func(v: bool) -> void: no_knockback = v)
 	_chk_crit = _make_toggle(grid, "Always Counter Crit (+40%)", always_counter_crit, func(v: bool) -> void: always_counter_crit = v)
 	_chk_ohk = _make_toggle(grid, "One-Hit Kill (9999 DMG)", one_hit_kill, func(v: bool) -> void: one_hit_kill = v)
+	_chk_ammo = _make_toggle(grid, "Infinite Ammo + Overcharge", infinite_ammo, func(v: bool) -> void: infinite_ammo = v)
+	_chk_bow = _make_toggle(grid, "Instant Bow Power Shot", instant_bow_charge, func(v: bool) -> void: instant_bow_charge = v)
+	_chk_flask = _make_toggle(grid, "Infinite Heal Flasks", infinite_flasks, func(v: bool) -> void: infinite_flasks = v)
+	_chk_noclip = _make_toggle(grid, "Noclip (Pass Walls)", noclip, func(v: bool) -> void: noclip = v)
 
 	var spd := _make_slider(vb, "Move Speed: 1.0x", 0.5, 3.0, 0.1, move_speed_mult, func(v: float) -> void:
 		move_speed_mult = v
@@ -654,21 +822,51 @@ func _build_player_tab() -> void:
 	var hp_row := HBoxContainer.new()
 	hp_row.add_theme_constant_override("separation", 8)
 	vb.add_child(hp_row)
-	hp_row.add_child(_make_action_btn("HEAL FULL HP", _act_heal_full))
-	hp_row.add_child(_make_action_btn("+500 MAX HP", _act_boost_max_hp))
+	hp_row.add_child(_make_action_btn("HEAL FULL HP", _act_heal_full, UI_THEME.COL_EMERALD, Color.WHITE))
+	hp_row.add_child(_make_action_btn("+500 MAX HP", _act_boost_max_hp, UI_THEME.COL_GOLD, UI_THEME.COL_INK_DARK))
 	hp_row.add_child(_make_action_btn("RESTORE 100 HP", _act_reset_hp))
+	hp_row.add_child(_make_action_btn("REFILL FLASKS", _act_refill_flasks, UI_THEME.COL_CYAN, UI_THEME.COL_INK_DARK))
+
+
+func _build_economy_tab() -> void:
+	var vb := _make_scroll_page("ECONOMY & GEAR")
+
+	_make_section_label(vb, "CURRENCY & LOOT CHEATS", UI_THEME.COL_CYAN)
+	var e_grid := GridContainer.new()
+	e_grid.columns = 2
+	e_grid.add_theme_constant_override("h_separation", 12)
+	e_grid.add_theme_constant_override("v_separation", 2)
+	vb.add_child(e_grid)
+
+	_chk_inf_shards = _make_toggle(e_grid, "Infinite Ink Shards", infinite_shards, func(v: bool) -> void: infinite_shards = v)
+	_chk_inf_gold = _make_toggle(e_grid, "Infinite Run Gold", infinite_gold, func(v: bool) -> void: infinite_gold = v)
+	_chk_loot10x = _make_toggle(e_grid, "10x Shard & Gold Drops", loot_mult_10x, func(v: bool) -> void: loot_mult_10x = v)
+	_chk_magnet = _make_toggle(e_grid, "Pickup Vacuum Magnet", pickup_magnet, func(v: bool) -> void: pickup_magnet = v)
+
+	var curr_row := HBoxContainer.new()
+	curr_row.add_theme_constant_override("separation", 8)
+	vb.add_child(curr_row)
+	curr_row.add_child(_make_action_btn("+1,000 SHARDS", _act_grant_shards, UI_THEME.COL_CYAN, UI_THEME.COL_INK_DARK))
+	curr_row.add_child(_make_action_btn("+1,000 GOLD", _act_grant_gold, UI_THEME.COL_GOLD, UI_THEME.COL_INK_DARK))
+	curr_row.add_child(_make_action_btn("RESET SHARDS (0)", _act_reset_shards, UI_THEME.COL_CRIMSON, Color.WHITE))
+	curr_row.add_child(_make_action_btn("OPEN ARMORY SHOP", _act_open_armory_shop, UI_THEME.COL_EMERALD, Color.WHITE))
+
+	_make_section_label(vb, "ARMORY & ROGUELITE PROGRESSION", UI_THEME.COL_GOLD)
+	var prog_grid := GridContainer.new()
+	prog_grid.columns = 2
+	prog_grid.add_theme_constant_override("h_separation", 8)
+	prog_grid.add_theme_constant_override("v_separation", 8)
+	vb.add_child(prog_grid)
+	prog_grid.add_child(_make_action_btn("UNLOCK ALL & LV5", _act_unlock_all_armory, UI_THEME.COL_GOLD, UI_THEME.COL_INK_DARK))
+	prog_grid.add_child(_make_action_btn("MAX STATS ONLY (LV5)", _act_max_stats_only))
+	prog_grid.add_child(_make_action_btn("GRANT ALL 8 PERKS", _act_grant_all_perks, UI_THEME.COL_CYAN, UI_THEME.COL_INK_DARK))
+	prog_grid.add_child(_make_action_btn("OPEN PERK DRAFT", _act_open_perk_draft))
 
 
 func _build_combat_spawn_tab() -> void:
 	var vb := _make_scroll_page("COMBAT & SPAWN")
 
-	var w_lbl := Label.new()
-	w_lbl.text = "EQUIP WEAPON"
-	w_lbl.add_theme_font_override("font", HUD_FONT)
-	w_lbl.add_theme_font_size_override("font_size", 13)
-	w_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35, 1.0))
-	vb.add_child(w_lbl)
-
+	_make_section_label(vb, "EQUIP WEAPON", UI_THEME.COL_GOLD)
 	var w_row := HBoxContainer.new()
 	w_row.add_theme_constant_override("separation", 8)
 	vb.add_child(w_row)
@@ -676,14 +874,9 @@ func _build_combat_spawn_tab() -> void:
 	w_row.add_child(_make_action_btn("SPEAR", func() -> void: _act_equip(1)))
 	w_row.add_child(_make_action_btn("PISTOL", func() -> void: _act_equip(2)))
 	w_row.add_child(_make_action_btn("BOW", func() -> void: _act_equip(3)))
+	w_row.add_child(_make_action_btn("SMG", func() -> void: _act_equip(4), UI_THEME.COL_GOLD, UI_THEME.COL_INK_DARK))
 
-	var s_lbl := Label.new()
-	s_lbl.text = "SPAWN ENEMIES & PICKUPS"
-	s_lbl.add_theme_font_override("font", HUD_FONT)
-	s_lbl.add_theme_font_size_override("font_size", 13)
-	s_lbl.add_theme_color_override("font_color", Color(1.0, 0.45, 0.4, 1.0))
-	vb.add_child(s_lbl)
-
+	_make_section_label(vb, "SPAWN ENEMIES, PROPS & PICKUPS", Color(1.0, 0.48, 0.42, 1.0))
 	var s_grid := GridContainer.new()
 	s_grid.columns = 3
 	s_grid.add_theme_constant_override("h_separation", 8)
@@ -693,15 +886,20 @@ func _build_combat_spawn_tab() -> void:
 	s_grid.add_child(_make_action_btn("+ DUAL AXE", func() -> void: _act_spawn_enemy(DUAL_AXE_SCENE)))
 	s_grid.add_child(_make_action_btn("+ ARCHER", func() -> void: _act_spawn_enemy(ARCHER_SCENE)))
 	s_grid.add_child(_make_action_btn("+ GUNNER", func() -> void: _act_spawn_enemy(GUNNER_SCENE)))
-	s_grid.add_child(_make_action_btn("+3 HEAL ORBS", _act_spawn_heals))
-	s_grid.add_child(_make_action_btn("KILL ALL ENEMIES", _act_kill_all_enemies))
+	s_grid.add_child(_make_action_btn("+ BARREL", _act_spawn_barrel, UI_THEME.COL_GOLD, UI_THEME.COL_INK_DARK))
+	s_grid.add_child(_make_action_btn("+ CHEST", _act_spawn_chest, UI_THEME.COL_GOLD, UI_THEME.COL_INK_DARK))
+	s_grid.add_child(_make_action_btn("+ BOSS WARLORD", _act_spawn_boss, UI_THEME.COL_CRIMSON, Color.WHITE))
+	s_grid.add_child(_make_action_btn("+3 HEAL ORBS", _act_spawn_heals, UI_THEME.COL_EMERALD, Color.WHITE))
+	s_grid.add_child(_make_action_btn("WEAKEN ALL (1 HP)", _act_weaken_enemies))
+	s_grid.add_child(_make_action_btn("KILL ALL ENEMIES", _act_kill_all_enemies, UI_THEME.COL_CRIMSON, Color.WHITE))
 
+	_make_section_label(vb, "WAVE & RUN CONTROL", UI_THEME.COL_CYAN)
 	var wave_row := HBoxContainer.new()
 	wave_row.add_theme_constant_override("separation", 8)
 	vb.add_child(wave_row)
 	wave_row.add_child(_make_action_btn("SKIP WAVE", _act_skip_wave))
-	wave_row.add_child(_make_action_btn("UNLOCK STAIRS", _act_unlock_exit))
-	wave_row.add_child(_make_action_btn("INSTANT WIN", _act_force_victory))
+	wave_row.add_child(_make_action_btn("UNLOCK STAIRS", _act_unlock_exit, UI_THEME.COL_CYAN, UI_THEME.COL_INK_DARK))
+	wave_row.add_child(_make_action_btn("INSTANT WIN", _act_force_victory, UI_THEME.COL_GOLD, UI_THEME.COL_INK_DARK))
 
 
 func _build_world_warp_tab() -> void:
@@ -731,25 +929,20 @@ func _build_world_warp_tab() -> void:
 	_sld_zoom = zm["slider"]
 	_lbl_zoom = zm["label"]
 
-	var warp_lbl := Label.new()
-	warp_lbl.text = "LEVEL WARP"
-	warp_lbl.add_theme_font_override("font", HUD_FONT)
-	warp_lbl.add_theme_font_size_override("font_size", 13)
-	warp_lbl.add_theme_color_override("font_color", Color(0.55, 0.95, 0.65, 1.0))
-	vb.add_child(warp_lbl)
-
+	_make_section_label(vb, "LEVEL WARP", Color(0.55, 0.95, 0.65, 1.0))
 	var warp_row := HBoxContainer.new()
 	warp_row.add_theme_constant_override("separation", 8)
 	vb.add_child(warp_row)
 	warp_row.add_child(_make_action_btn("FLOOR 1", func() -> void: _act_warp("res://scenes/dungeon_01.tscn")))
 	warp_row.add_child(_make_action_btn("FLOOR 2", func() -> void: _act_warp("res://scenes/dungeon_02.tscn")))
 	warp_row.add_child(_make_action_btn("FLOOR 3", func() -> void: _act_warp("res://scenes/dungeon_03.tscn")))
+	warp_row.add_child(_make_action_btn("ENDLESS", func() -> void: _act_warp("res://scenes/dungeon_endless.tscn"), UI_THEME.COL_CRIMSON, Color.WHITE))
 	warp_row.add_child(_make_action_btn("MAIN MENU", func() -> void:
 		close_menu(true)
 		var sm := get_node_or_null("/root/SceneManager")
 		if sm != null:
 			sm.call("go_to_menu")
-	))
+	, UI_THEME.COL_SLATE_CARD, UI_THEME.COL_GOLD))
 
 
 # ==================================================
@@ -787,10 +980,165 @@ func _act_reset_hp() -> void:
 		p.emit_signal("health_changed", 100, 100)
 
 
-func _act_equip(idx: int) -> void:
+func _act_refill_flasks() -> void:
 	var p := _get_player()
-	if is_instance_valid(p) and p.has_method("equip_weapon_index"):
-		p.call("equip_weapon_index", idx, true)
+	if is_instance_valid(p) and p.has_method("refill_heal_flask"):
+		p.call("refill_heal_flask", 99)
+		_show_toast("HEAL FLASKS REFILLED!")
+
+
+func _act_equip(idx: int) -> void:
+	var sv := get_node_or_null("/root/SaveManager")
+	var all_ids := ["sword", "spear", "pistol", "bow", "smg"]
+	if sv != null and idx >= 0 and idx < all_ids.size() and sv.has_method("unlock_weapon"):
+		if not bool(sv.call("is_weapon_unlocked", all_ids[idx])):
+			sv.call("unlock_weapon", all_ids[idx], 0)
+	var p := _get_player()
+	if is_instance_valid(p):
+		if p.has_method("refresh_unlocked_weapons"):
+			p.call("refresh_unlocked_weapons")
+		if p.has_method("equip_weapon_index"):
+			p.call("equip_weapon_index", idx, true)
+	_refresh_live_economy_uis()
+
+
+func _act_unlock_all_armory() -> void:
+	var sv := get_node_or_null("/root/SaveManager")
+	if sv != null and sv.has_method("unlock_all_armory_dev"):
+		sv.call("unlock_all_armory_dev")
+	var p := _get_player()
+	if is_instance_valid(p):
+		if p.has_method("_apply_hero_and_run_perks"):
+			p.call("_apply_hero_and_run_perks")
+		if p.has_method("refresh_unlocked_weapons"):
+			p.call("refresh_unlocked_weapons")
+	_refresh_live_economy_uis()
+	_show_toast("ALL WEAPONS + STATS MAXED!")
+
+
+func _act_max_stats_only() -> void:
+	var sv := get_node_or_null("/root/SaveManager")
+	if sv != null and sv.has_method("max_stats_dev"):
+		sv.call("max_stats_dev")
+	var p := _get_player()
+	if is_instance_valid(p) and p.has_method("_apply_hero_and_run_perks"):
+		p.call("_apply_hero_and_run_perks")
+	_refresh_live_economy_uis()
+	_show_toast("ALL HERO STATS LV5!")
+
+
+func _act_grant_shards() -> void:
+	var sv := get_node_or_null("/root/SaveManager")
+	if sv != null and sv.has_method("add_shards"):
+		sv.call("add_shards", 1000)
+	_refresh_live_economy_uis()
+	_show_toast("+1,000 INK SHARDS!")
+
+
+func _act_grant_gold() -> void:
+	var scene := get_tree().current_scene
+	if is_instance_valid(scene) and scene.has_method("add_run_gold"):
+		scene.call("add_run_gold", 1000)
+	_refresh_live_economy_uis()
+	_show_toast("+1,000 RUN GOLD!")
+
+
+func _act_reset_shards() -> void:
+	infinite_shards = false
+	_chk_inf_shards.button_pressed = false
+	var sv := get_node_or_null("/root/SaveManager")
+	if sv != null and sv.has_method("set_shards_dev"):
+		sv.call("set_shards_dev", 0)
+	_refresh_live_economy_uis()
+	_show_toast("SHARDS SET TO 0")
+
+
+func _act_grant_currency() -> void:
+	var sv := get_node_or_null("/root/SaveManager")
+	if sv != null and sv.has_method("add_shards"):
+		sv.call("add_shards", 500)
+	var scene := get_tree().current_scene
+	if is_instance_valid(scene) and scene.has_method("add_run_gold"):
+		scene.call("add_run_gold", 500)
+	_refresh_live_economy_uis()
+	_show_toast("+500 SHARDS & +500 GOLD!")
+
+
+func _act_open_armory_shop() -> void:
+	var scene := get_tree().current_scene
+	if not is_instance_valid(scene):
+		return
+	close_menu(false)
+	var existing_shop := scene.get_node_or_null("ShopOverlay")
+	if is_instance_valid(existing_shop) and existing_shop.has_method("open_shop"):
+		existing_shop.call("open_shop")
+		return
+	var shop := SHOP_OVERLAY_SCRIPT.new() as CanvasLayer
+	shop.name = "DevShopOverlay"
+	shop.layer = 115
+	shop.process_mode = Node.PROCESS_MODE_ALWAYS
+	scene.add_child(shop)
+	var prev_paused := get_tree().paused
+	get_tree().paused = true
+	shop.connect("shop_closed", func() -> void:
+		get_tree().paused = prev_paused
+		var p := _get_player()
+		if is_instance_valid(p):
+			if p.has_method("_apply_hero_and_run_perks"):
+				p.call("_apply_hero_and_run_perks")
+			if p.has_method("refresh_unlocked_weapons"):
+				p.call("refresh_unlocked_weapons")
+		_refresh_live_economy_uis()
+		if is_instance_valid(shop):
+			shop.queue_free()
+	)
+	shop.call("open_shop")
+
+
+func _act_grant_all_perks() -> void:
+	var sm := get_node_or_null("/root/SceneManager")
+	if sm != null and sm.has_method("add_run_perk"):
+		for perk in PERK_CATALOG.PERKS:
+			sm.call("add_run_perk", String(perk["id"]))
+	var p := _get_player()
+	if is_instance_valid(p):
+		if p.has_method("_apply_hero_and_run_perks"):
+			p.call("_apply_hero_and_run_perks")
+		if p.has_method("refresh_unlocked_weapons"):
+			p.call("refresh_unlocked_weapons")
+		var mhp := int(p.get("max_health"))
+		p.set("current_health", mhp)
+		p.emit_signal("health_changed", mhp, mhp)
+	var scene := get_tree().current_scene
+	if is_instance_valid(scene) and scene.has_method("_refresh_hero_perks_hud"):
+		scene.call("_refresh_hero_perks_hud")
+	_refresh_live_economy_uis()
+	_show_toast("ALL 8 PERKS ACTIVATED!")
+
+
+func _act_open_perk_draft() -> void:
+	var scene := get_tree().current_scene
+	var sm := get_node_or_null("/root/SceneManager")
+	if not is_instance_valid(scene) or sm == null:
+		return
+	close_menu(false)
+	var draft := PERK_DRAFT_SCRIPT.new()
+	scene.add_child(draft)
+	draft.call("show_choices", sm.call("get_run_perks") if sm.has_method("get_run_perks") else [])
+	draft.connect("perk_selected", func(perk_id: String) -> void:
+		if sm.has_method("add_run_perk"):
+			sm.call("add_run_perk", perk_id)
+		var p := _get_player()
+		if is_instance_valid(p):
+			if p.has_method("_apply_hero_and_run_perks"):
+				p.call("_apply_hero_and_run_perks")
+			if p.has_method("refresh_unlocked_weapons"):
+				p.call("refresh_unlocked_weapons")
+		if is_instance_valid(scene) and scene.has_method("_refresh_hero_perks_hud"):
+			scene.call("_refresh_hero_perks_hud")
+		_refresh_live_economy_uis()
+		_show_toast("PERK EQUIPPED: " + perk_id.to_upper())
+	)
 
 
 func _act_spawn_enemy(enemy_scene: PackedScene) -> void:
@@ -818,6 +1166,51 @@ func _act_spawn_enemy(enemy_scene: PackedScene) -> void:
 	_show_toast("SPAWNED " + enemy.name.to_upper())
 
 
+func _act_spawn_barrel() -> void:
+	var p := _get_player()
+	var scene := get_tree().current_scene
+	if not is_instance_valid(p) or scene == null:
+		return
+	var barrel := EXPLOSIVE_BARREL_SCENE.instantiate() as Node2D
+	if barrel != null:
+		barrel.global_position = p.global_position + Vector2(randf_range(-80.0, 80.0), randf_range(-80.0, 80.0))
+		if barrel.global_position.distance_to(p.global_position) < 48.0:
+			barrel.global_position = p.global_position + Vector2(72.0, 0.0)
+		scene.add_child(barrel)
+		_show_toast("SPAWNED EXPLOSIVE BARREL")
+
+
+func _act_spawn_chest() -> void:
+	var p := _get_player()
+	var scene := get_tree().current_scene
+	if not is_instance_valid(p) or scene == null:
+		return
+	var chest := TREASURE_CHEST_SCRIPT.new() as Node2D
+	if chest != null:
+		chest.global_position = p.global_position + Vector2(90.0, 0.0)
+		scene.add_child(chest)
+		_show_toast("SPAWNED TREASURE CHEST")
+
+
+func _act_spawn_boss() -> void:
+	var p := _get_player()
+	var scene := get_tree().current_scene
+	if not is_instance_valid(p) or scene == null:
+		return
+	var boss := BOSS_WARLORD_SCRIPT.new() as Node2D
+	if boss != null:
+		boss.global_position = p.global_position + Vector2(180.0, 0.0)
+		var container := scene.get_node_or_null("NPC")
+		if container != null:
+			container.add_child(boss)
+		else:
+			scene.add_child(boss)
+		if scene.has_method("_register_enemy") and bool(scene.call("_register_enemy", boss)):
+			scene.set("_alive_enemies", int(scene.get("_alive_enemies")) + 1)
+			scene.call("_update_wave_hud")
+		_show_toast("SPAWNED THE INK WARLORD!")
+
+
 func _act_spawn_heals() -> void:
 	var p := _get_player()
 	var scene := get_tree().current_scene
@@ -830,6 +1223,15 @@ func _act_spawn_heals() -> void:
 			orb.global_position = p.global_position + Vector2.RIGHT.rotated(ang) * 56.0
 			scene.add_child(orb)
 	_show_toast("SPAWNED +3 HEAL ORBS")
+
+
+func _act_weaken_enemies() -> void:
+	var count := 0
+	for en in get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(en) and not en.is_queued_for_deletion() and en.get("is_dead") != true:
+			en.set("current_health", 1)
+			count += 1
+	_show_toast("WEAKENED %d ENEMIES TO 1 HP" % count)
 
 
 func _act_kill_all_enemies() -> void:

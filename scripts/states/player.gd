@@ -4,6 +4,9 @@ extends CharacterBody2D
 const FLOATING_DAMAGE := preload("res://scripts/floating_damage.gd")
 const EQUIPMENT_SCRIPT := preload("res://scripts/equipment.gd")
 const COMBAT_VFX := preload("res://scripts/combat_vfx.gd")
+const HERO_CATALOG := preload("res://scripts/hero_catalog.gd")
+const PLAYER_ANIMATOR := preload("res://scripts/player_animator.gd")
+const WEAPON_CATALOG := preload("res://scripts/weapon_catalog.gd")
 
 # Shared player systems stay here (health, equipment, damage, aim lock).
 # State-specific input and movement are owned by the FSM state scripts.
@@ -148,6 +151,13 @@ var damage_tween: Tween
 var knockback_velocity: Vector2 = Vector2.ZERO
 var knockback_timer: float = 0.0
 var _camera_shake_strength: float = 0.0
+var _cam_base_zoom: Vector2 = Vector2.ONE
+var _cam_look_ahead: Vector2 = Vector2.ZERO
+var _cam_zoom_off: float = 0.0
+var _cam_zoom_pulse: float = 0.0
+var _cam_zoom_pulse_timer: float = 0.0
+var _kill_cam_timer: float = 0.0
+var _kill_cam_target_pos: Vector2 = Vector2.ZERO
 var _dash_tween: Tween
 var _dash_cooldown_remaining: float = 0.0
 var _stamina_regen_delay_timer: float = 0.0
@@ -157,6 +167,27 @@ var _counter_empower_timer: float = 0.0
 var _aim_chevron: Polygon2D = null
 var _target_diamond: Polygon2D = null
 var _footstep_dust_timer: float = 0.0
+var _hat_sprite: Sprite2D = null
+var _animator: PLAYER_ANIMATOR = null
+var _aim_base_angle: float = PI
+
+var base_move_speed: float = 300.0
+var _hero_melee_dmg_mult: float = 1.0
+var _hero_ranged_dmg_mult: float = 1.0
+var _hero_atk_speed_mult: float = 1.0
+var _weapon_atk_speed_mult: float = 1.0
+var max_dash_charges: int = 1
+var dash_charges: int = 1
+var _dash_attack_window_timer: float = 0.0
+var attack_button_held: bool = false
+var max_flask_charges: int = 1
+var flask_charges: int = 1
+var flask_heal_amount: int = 35
+var _base_captured: bool = false
+var _base_max_health: int = 100
+var _base_max_stamina: float = 100.0
+var _base_block_cost: float = 18.0
+var _base_dash_cooldown: float = 0.65
 
 
 # ==================================================
@@ -197,6 +228,7 @@ signal health_changed(current_health: int, max_health: int)
 signal stamina_changed(current_stamina: float, max_stamina: float, is_guard_broken: bool)
 signal dash_cooldown_changed(remaining: float, total: float)
 signal weapon_changed(weapon_name: String, weapon_icon: Texture2D, weapon_index: int, weapon_count: int)
+signal flask_changed(current_charges: int, max_charges: int, heal_amount: int)
 signal player_died()
 
 
@@ -231,6 +263,9 @@ func _ready() -> void:
 	# Process the final rotation correction after ordinary animation updates.
 	process_priority = 100
 
+	_apply_hero_and_run_perks()
+	_rebuild_unlocked_weapon_loadout()
+
 	max_health = maxi(max_health, 1)
 	current_health = max_health
 	health_changed.emit(current_health, max_health)
@@ -238,7 +273,10 @@ func _ready() -> void:
 	max_stamina = maxf(max_stamina, 1.0)
 	current_stamina = max_stamina
 	stamina_changed.emit(current_stamina, max_stamina, is_guard_broken)
+	dash_charges = maxi(max_dash_charges, 1)
 	dash_cooldown_changed.emit(0.0, maxf(dash_cooldown, 0.05))
+	flask_charges = maxi(max_flask_charges, 1)
+	flask_changed.emit(flask_charges, max_flask_charges, flask_heal_amount)
 
 	_setup_damage_shader()
 
@@ -258,6 +296,11 @@ func _ready() -> void:
 	if starting_left_hand_item != null:
 		equip_left_hand(starting_left_hand_item)
 
+	_aim_base_angle = facing_direction.angle() + PI / 2.0
+	_animator = PLAYER_ANIMATOR.new()
+	_animator.setup(self)
+	if is_instance_valid(player_camera):
+		_cam_base_zoom = player_camera.zoom
 	_setup_aim_indicators()
 	state_machine.initialize(self)
 
@@ -268,20 +311,30 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_update_camera_shake(delta)
+	_update_dynamic_camera(delta)
 	_update_dash_cooldown(delta)
 	_update_stamina_regen(delta)
 	_update_counter_empower(delta)
 	_update_aim_indicators(delta)
+	if _dash_attack_window_timer > 0.0:
+		_dash_attack_window_timer = maxf(_dash_attack_window_timer - delta, 0.0)
 
 	if is_instance_valid(state_machine):
 		state_machine.update(delta)
 
 	if is_dead:
+		if _animator != null:
+			_animator.update(delta, _aim_base_angle)
 		return
 
 	if is_blocking:
 		# Smooth rotation rather than snapping to each new direction.
 		_update_blocking_rotation(delta)
+	elif not combo_active:
+		_update_hands(delta)
+
+	if _animator != null:
+		_animator.update(delta, _aim_base_angle)
 
 
 func _physics_process(delta: float) -> void:
@@ -297,29 +350,53 @@ func _unhandled_input(event: InputEvent) -> void:
 		swap_weapon()
 		return
 
+	if event.is_action_pressed("attack"):
+		on_attack_input_down()
+		return
+	elif event.is_action_released("attack"):
+		on_attack_input_up()
+		return
+
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			var aim_vec := get_global_mouse_position() - global_position
-			if aim_vec.length_squared() > 4.0 and not is_blocking:
-				facing_direction = aim_vec.normalized()
-				if not combo_active:
-					_set_hand_pivots_for_facing_direction()
-			attack()
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				var aim_vec := get_global_mouse_position() - global_position
+				if aim_vec.length_squared() > 4.0 and not is_blocking:
+					facing_direction = aim_vec.normalized()
+					if not combo_active:
+						_set_hand_pivots_for_facing_direction()
+				on_attack_input_down()
+			else:
+				on_attack_input_up()
 			return
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			if mb.pressed:
+				var aim_vec := get_global_mouse_position() - global_position
+				if aim_vec.length_squared() > 4.0:
+					facing_direction = aim_vec.normalized()
 				start_block()
 			else:
 				stop_block()
 			return
 
-	if event is InputEventKey and event.pressed and not event.echo:
+	if event is InputEventKey and not event.echo:
 		var key_event := event as InputEventKey
 		if key_event.keycode == KEY_J:
-			attack()
+			if key_event.pressed:
+				on_attack_input_down()
+			else:
+				on_attack_input_up()
 			return
-		if key_event.keycode >= KEY_1 and key_event.keycode <= KEY_4:
+		if key_event.keycode == KEY_R and key_event.pressed:
+			if is_instance_valid(right_hand_item) and right_hand_item.has_method("start_reload"):
+				right_hand_item.call("start_reload")
+				_sync_weapon_badge()
+			return
+		if key_event.keycode == KEY_H and key_event.pressed:
+			use_heal_flask()
+			return
+		if key_event.pressed and key_event.keycode >= KEY_1 and key_event.keycode <= KEY_5:
 			var idx := int(key_event.keycode - KEY_1)
 			if idx < weapon_loadout.size() and idx != current_weapon_index:
 				if not (
@@ -355,15 +432,16 @@ func _connect_joystick_signals() -> void:
 				movement_callback
 			)
 
-	if joystick_node.has_signal("sword_pressed"):
-		if not joystick_node.is_connected(
-			"sword_pressed",
-			attack_callback
-		):
-			joystick_node.connect(
-				"sword_pressed",
-				attack_callback
-			)
+	if joystick_node.has_signal("attack_held_started"):
+		var down_cb := Callable(self, "on_attack_input_down")
+		var up_cb := Callable(self, "on_attack_input_up")
+		if not joystick_node.is_connected("attack_held_started", down_cb):
+			joystick_node.connect("attack_held_started", down_cb)
+		if joystick_node.has_signal("attack_held_released") and not joystick_node.is_connected("attack_held_released", up_cb):
+			joystick_node.connect("attack_held_released", up_cb)
+	elif joystick_node.has_signal("sword_pressed"):
+		if not joystick_node.is_connected("sword_pressed", attack_callback):
+			joystick_node.connect("sword_pressed", attack_callback)
 
 	if joystick_node.has_signal("shield_pressed"):
 		if not joystick_node.is_connected(
@@ -427,7 +505,32 @@ func get_movement_direction() -> Vector2:
 	).limit_length(1.0)
 
 
+func on_attack_input_down() -> void:
+	attack_button_held = true
+	attack()
+
+
+func on_attack_input_up() -> void:
+	attack_button_held = false
+	if is_instance_valid(state_machine) and state_machine.is_in_state("Attack"):
+		var atk := state_machine.current_state as AttackState
+		if atk != null and atk.has_method("release_charge_attack"):
+			atk.call("release_charge_attack")
+
+
 func attack() -> void:
+	if not is_dead and not is_blocking and is_instance_valid(right_hand_item):
+		if right_hand_item.get("is_reloading") == true:
+			if right_hand_item.has_method("try_active_reload"):
+				right_hand_item.call("try_active_reload")
+				_sync_weapon_badge()
+			return
+		if right_hand_item.has_method("can_fire") and not bool(right_hand_item.call("can_fire")):
+			if right_hand_item.has_method("start_reload"):
+				right_hand_item.call("start_reload")
+				_sync_weapon_badge()
+			return
+
 	if is_dead or is_blocking or not can_attack:
 		if (
 			is_instance_valid(state_machine)
@@ -445,11 +548,22 @@ func attack() -> void:
 	if not is_instance_valid(right_hand_item):
 		return
 
+	if is_instance_valid(state_machine) and state_machine.is_in_state("Dash"):
+		state_machine.current_state.handle_input(_make_synth_attack_press())
+		return
+
 	if (
 		state_machine.is_in_state("Idle")
 		or state_machine.is_in_state("Move")
 	):
 		state_machine.transition_to("Attack")
+
+
+func _make_synth_attack_press() -> InputEventAction:
+	var ev := InputEventAction.new()
+	ev.action = "attack"
+	ev.pressed = true
+	return ev
 
 
 func start_block() -> void:
@@ -510,10 +624,9 @@ func _play_dash_visuals() -> void:
 	if _dash_tween != null and _dash_tween.is_valid():
 		_dash_tween.kill()
 	if is_instance_valid(body_pivot):
-		_dash_tween = create_tween()
 		body_pivot.modulate.a = 0.65
-		body_pivot.scale = Vector2(1.18, 0.84)
-		_dash_tween.tween_property(body_pivot, "scale", Vector2.ONE, maxf(dash_duration, 0.05))
+	if _animator != null:
+		_animator.trigger_dash_start()
 
 
 func _reset_dash_visuals() -> void:
@@ -522,22 +635,42 @@ func _reset_dash_visuals() -> void:
 	if is_instance_valid(body_pivot):
 		body_pivot.modulate.a = 1.0
 		body_pivot.scale = Vector2.ONE
+	if _animator != null:
+		_animator.trigger_dash_end()
 
 
 func _start_dash_cooldown() -> void:
-	_dash_cooldown_remaining = maxf(dash_cooldown, 0.05)
-	can_dash = false
-	dash_cooldown_changed.emit(_dash_cooldown_remaining, maxf(dash_cooldown, 0.05))
+	dash_charges = maxi(dash_charges - 1, 0)
+	if _dash_cooldown_remaining <= 0.0:
+		_dash_cooldown_remaining = maxf(dash_cooldown, 0.05)
+	can_dash = dash_charges > 0
+	dash_cooldown_changed.emit(_dash_cooldown_remaining if not can_dash else 0.0, maxf(dash_cooldown, 0.05))
 
 
 func _update_dash_cooldown(delta: float) -> void:
-	if is_dead or _dash_cooldown_remaining <= 0.0:
+	if is_dead or dash_charges >= max_dash_charges:
+		_dash_cooldown_remaining = 0.0
+		can_dash = true
 		return
 	var total := maxf(dash_cooldown, 0.05)
 	_dash_cooldown_remaining = maxf(_dash_cooldown_remaining - delta, 0.0)
-	dash_cooldown_changed.emit(_dash_cooldown_remaining, total)
 	if _dash_cooldown_remaining <= 0.0:
-		can_dash = true
+		dash_charges = mini(dash_charges + 1, max_dash_charges)
+		can_dash = dash_charges > 0
+		if dash_charges < max_dash_charges:
+			_dash_cooldown_remaining = total
+	dash_cooldown_changed.emit(_dash_cooldown_remaining if not can_dash else 0.0, total)
+
+
+func open_dash_attack_window(duration: float = 0.22) -> void:
+	_dash_attack_window_timer = maxf(duration, 0.0)
+
+
+func consume_dash_attack_window() -> bool:
+	if _dash_attack_window_timer <= 0.0:
+		return false
+	_dash_attack_window_timer = 0.0
+	return true
 
 
 func consume_stamina(amount: float) -> void:
@@ -633,6 +766,8 @@ func equip_weapon_index(index: int, show_popup: bool = true) -> void:
 	equip_right_hand(target_scene)
 	if is_blocking and is_instance_valid(right_hand_item):
 		right_hand_item.call("block")
+	if _animator != null and show_popup:
+		_animator.trigger_weapon_swap()
 
 	var w_name := "Weapon"
 	var w_icon: Texture2D = null
@@ -672,6 +807,73 @@ func _update_camera_shake(delta: float) -> void:
 		randf_range(-_camera_shake_strength, _camera_shake_strength)
 	)
 	_camera_shake_strength = move_toward(_camera_shake_strength, 0.0, camera_shake_decay * delta)
+
+
+func trigger_camera_zoom_pulse(zoom_delta: float = 0.05, hold_seconds: float = 0.12) -> void:
+	_cam_zoom_pulse = clampf(maxf(_cam_zoom_pulse, zoom_delta), -0.1, 0.18)
+	_cam_zoom_pulse_timer = maxf(_cam_zoom_pulse_timer, hold_seconds)
+
+
+func trigger_kill_cam_framing(target_world_pos: Vector2, duration_real: float = 0.26) -> void:
+	_kill_cam_target_pos = target_world_pos
+	_kill_cam_timer = maxf(_kill_cam_timer, duration_real)
+	trigger_camera_zoom_pulse(0.11, duration_real)
+
+
+func _update_dynamic_camera(delta: float) -> void:
+	if not is_instance_valid(player_camera) or is_dead:
+		return
+
+	var real_delta := delta / maxf(Engine.time_scale, 0.08)
+
+	if _kill_cam_timer > 0.0:
+		_kill_cam_timer = maxf(_kill_cam_timer - real_delta, 0.0)
+	if _cam_zoom_pulse_timer > 0.0:
+		_cam_zoom_pulse_timer = maxf(_cam_zoom_pulse_timer - real_delta, 0.0)
+		if _cam_zoom_pulse_timer <= 0.0:
+			_cam_zoom_pulse = 0.0
+
+	var target_look := Vector2.ZERO
+	if _kill_cam_timer > 0.0:
+		target_look = (_kill_cam_target_pos - global_position).limit_length(92.0)
+	else:
+		var aim_dir := facing_direction.normalized() if facing_direction.length_squared() > 0.001 else Vector2.DOWN
+		var w_str := String(right_hand_item.get("item_name")) if is_instance_valid(right_hand_item) else ""
+		var is_ranged := w_str == "Pistol" or w_str == "Bow" or w_str == "SMG"
+		target_look += aim_dir * (48.0 if is_ranged else 28.0)
+		target_look += velocity * 0.12
+
+		var focus_target := locked_target if is_instance_valid(locked_target) else _acquire_aim_lock_target()
+		if is_instance_valid(focus_target):
+			var to_enemy := focus_target.global_position - global_position
+			target_look += to_enemy.limit_length(46.0) * 0.55
+
+		if is_inside_tree() and get_viewport() != null and not is_blocking and velocity.length_squared() < 1600.0:
+			var mouse_delta := get_global_mouse_position() - global_position
+			if mouse_delta.length_squared() > 100.0 and mouse_delta.length() < 900.0:
+				target_look += mouse_delta.limit_length(220.0) * 0.14
+
+		target_look = target_look.limit_length(78.0)
+
+	var look_w := 1.0 - exp(-7.5 * real_delta)
+	_cam_look_ahead = _cam_look_ahead.lerp(target_look, look_w)
+	var inv_scale := 1.0 / maxf(global_scale.x, 0.25)
+	player_camera.position = _cam_look_ahead * inv_scale
+
+	var target_zoom_off := 0.0
+	if is_instance_valid(right_hand_item) and right_hand_item.get("is_charging") == true:
+		var dur := maxf(float(right_hand_item.get("charge_duration")), 0.1)
+		var c_ratio := clampf(float(right_hand_item.get("charge_elapsed")) / dur, 0.0, 1.0)
+		target_zoom_off += 0.055 * c_ratio
+	if is_blocking:
+		target_zoom_off += 0.032
+	if is_dash_invulnerable:
+		target_zoom_off -= 0.04
+	target_zoom_off += _cam_zoom_pulse
+
+	var zoom_w := 1.0 - exp(-(11.0 if _kill_cam_timer > 0.0 else 7.0) * real_delta)
+	_cam_zoom_off = lerp(_cam_zoom_off, target_zoom_off, zoom_w)
+	player_camera.zoom = _cam_base_zoom * clampf(1.0 + _cam_zoom_off, 0.85, 1.25)
 
 
 func _transition_to_locomotion() -> void:
@@ -737,7 +939,7 @@ func _apply_state_movement(
 			else:
 				_footstep_dust_timer = 0.12
 
-	if is_instance_valid(body_pivot) and not combo_active:
+	if is_instance_valid(body_pivot) and not combo_active and _animator == null:
 		var target_tilt := clampf(velocity.x / maxf(SPEED, 1.0), -1.0, 1.0) * 0.075
 		body_pivot.rotation = lerp_angle(body_pivot.rotation, target_tilt, 1.0 - exp(-14.0 * delta))
 
@@ -801,24 +1003,18 @@ func _get_rotation_weight(delta: float) -> float:
 func _update_hands(delta: float) -> void:
 	var target_angle: float = facing_direction.angle() + PI / 2.0
 	var weight: float = _get_rotation_weight(delta)
+	_aim_base_angle = lerp_angle(_aim_base_angle, target_angle, weight)
 
-	left_hand_pivot.rotation = lerp_angle(
-		left_hand_pivot.rotation,
-		target_angle,
-		weight
-	)
-
-	right_hand_pivot.rotation = lerp_angle(
-		right_hand_pivot.rotation,
-		target_angle,
-		weight
-	)
+	if _animator == null:
+		left_hand_pivot.rotation = _aim_base_angle
+		right_hand_pivot.rotation = _aim_base_angle
 
 
 func _set_hand_pivots_for_facing_direction() -> void:
 	# Retained for compatibility with existing state scripts that use
 	# this helper when they explicitly need an immediate orientation.
 	var target_angle: float = facing_direction.angle() + PI / 2.0
+	_aim_base_angle = target_angle
 
 	left_hand_pivot.rotation = target_angle
 	right_hand_pivot.rotation = target_angle
@@ -828,8 +1024,10 @@ func _update_blocking_rotation(delta: float) -> void:
 	# Rotate the hands smoothly using the same method as normal movement.
 	_update_hands(delta)
 
-	# Then smoothly align the Shield with the current facing direction.
-	_orient_blocking_shield(delta)
+	# When PlayerAnimator is active, it drives smooth ShieldPivot tracking;
+	# fallback to direct orient when _animator is null.
+	if _animator == null:
+		_orient_blocking_shield(delta)
 
 
 # ==================================================
@@ -932,7 +1130,91 @@ func equip_right_hand(scene: PackedScene) -> void:
 
 	right_socket.add_child(item)
 	right_hand_item = item
+	_apply_weapon_upgrades(item)
 	item.call("reset_pose")
+	if item.has_signal("ammo_changed"):
+		var cb := Callable(self, "_on_weapon_ammo_changed")
+		if not item.is_connected("ammo_changed", cb):
+			item.connect("ammo_changed", cb)
+
+
+func _rebuild_unlocked_weapon_loadout() -> void:
+	var sv := get_node_or_null("/root/SaveManager")
+	if sv == null or not sv.has_method("get_unlocked_weapons"):
+		return
+	var unlocked: Array = sv.call("get_unlocked_weapons")
+	var built := WEAPON_CATALOG.get_unlocked_scenes(unlocked)
+	if not built.is_empty():
+		weapon_loadout = built
+
+
+func refresh_unlocked_weapons() -> void:
+	_rebuild_unlocked_weapon_loadout()
+	if weapon_loadout.is_empty():
+		return
+	current_weapon_index = clampi(current_weapon_index, 0, weapon_loadout.size() - 1)
+	equip_weapon_index(current_weapon_index, false)
+
+
+func _apply_weapon_upgrades(item: Node2D) -> void:
+	_weapon_atk_speed_mult = 1.0
+	if not is_instance_valid(item):
+		return
+	var w_name := String(item.get("item_name")) if item.get("item_name") != null else "Sword"
+	var w_id := WEAPON_CATALOG.id_from_item_name(w_name)
+	var sv := get_node_or_null("/root/SaveManager")
+	var lv := int(sv.call("get_weapon_level", w_id)) if sv != null and sv.has_method("get_weapon_level") else 1
+	lv = clampi(lv, 1, 5)
+	var bonus_steps := lv - 1
+	var run_dmg_bonus := 1.0
+	var sm := get_node_or_null("/root/SceneManager")
+	if sm != null and sm.has_method("get_run_state"):
+		var rs: Dictionary = sm.call("get_run_state")
+		run_dmg_bonus = clampf(float(rs.get("bonus_damage_mult", 1.0)), 1.0, 3.0)
+
+	match w_id:
+		"sword", "spear":
+			var m_mult := (1.0 + 0.16 * float(bonus_steps)) * run_dmg_bonus
+			if absf(m_mult - 1.0) > 0.001:
+				item.set("damage", maxi(roundi(float(item.get("damage")) * m_mult), 1))
+				item.set("_base_damage", maxi(roundi(float(item.get("_base_damage")) * m_mult), 1))
+				item.set("attack_2_damage", maxi(roundi(float(item.get("attack_2_damage")) * m_mult), 1))
+				item.set("attack_3_damage", maxi(roundi(float(item.get("attack_3_damage")) * m_mult), 1))
+			_weapon_atk_speed_mult = 1.0 + 0.06 * float(bonus_steps)
+		"pistol":
+			var p_mult := (1.0 + 0.15 * float(bonus_steps)) * run_dmg_bonus
+			item.set("bullet_damage", maxi(roundi(float(item.get("bullet_damage")) * p_mult), 1))
+			var extra_mag := (1 if lv >= 3 else 0) + (1 if lv >= 5 else 0)
+			if extra_mag > 0:
+				var new_max := int(item.get("max_ammo")) + extra_mag
+				item.set("max_ammo", new_max)
+				item.set("current_ammo", new_max)
+			item.set("reload_duration", maxf(float(item.get("reload_duration")) * (1.0 - 0.08 * float(bonus_steps)), 0.45))
+		"bow":
+			var b_mult := (1.0 + 0.16 * float(bonus_steps)) * run_dmg_bonus
+			item.set("arrow_damage", maxi(roundi(float(item.get("arrow_damage")) * b_mult), 1))
+			item.set("charge_duration", maxf(float(item.get("charge_duration")) * (1.0 - 0.10 * float(bonus_steps)), 0.28))
+		"smg":
+			var s_mult := (1.0 + 0.14 * float(bonus_steps)) * run_dmg_bonus
+			item.set("bullet_damage", maxi(roundi(float(item.get("bullet_damage")) * s_mult), 1))
+			var extra_smg := (3 if lv >= 3 else 0) + (3 if lv >= 5 else 0)
+			if extra_smg > 0:
+				var new_max := int(item.get("max_ammo")) + extra_smg
+				item.set("max_ammo", new_max)
+				item.set("current_ammo", new_max)
+			if item.get("fire_interval") != null:
+				item.set("fire_interval", maxf(float(item.get("fire_interval")) * (1.0 - 0.07 * float(bonus_steps)), 0.055))
+
+
+func _on_weapon_ammo_changed(_cur: int, _max_a: int, _reloading: bool, _active_win: bool) -> void:
+	_sync_weapon_badge()
+
+
+func _sync_weapon_badge() -> void:
+	if not is_instance_valid(joystick_node) or not is_instance_valid(right_hand_item):
+		return
+	if joystick_node.has_method("set_attack_badge_text") and right_hand_item.has_method("get_action_badge_text"):
+		joystick_node.call("set_attack_badge_text", String(right_hand_item.call("get_action_badge_text")))
 
 
 func equip_left_hand(scene: PackedScene) -> void:
@@ -1003,17 +1285,6 @@ func _restore_combo_animation_speeds() -> void:
 func _play_combo_step(step: int) -> void:
 	var animation_name: StringName = _get_combo_animation_name(step)
 
-	# The Player body may use the generic attack animation for steps 2 and 3.
-	# The Sword and Shield have their own combo-specific animations.
-	var body_animation: StringName = animation_name
-
-	if not animation_player.has_animation(body_animation):
-		body_animation = &"attack"
-
-	if animation_player.has_animation(body_animation):
-		animation_player.speed_scale = _get_attack_speed_mult()
-		animation_player.play(body_animation, 0.025)
-
 	_play_equipment_animation(
 		right_hand_item,
 		animation_name,
@@ -1021,13 +1292,25 @@ func _play_combo_step(step: int) -> void:
 		step
 	)
 
-	if step == 3:
+	if step == 3 and is_instance_valid(right_hand_item) and String(right_hand_item.get("item_name")) == "Sword":
 		_play_equipment_animation(
 			left_hand_item,
 			&"attack_3",
 			&"",
 			3
 		)
+
+	if _animator != null:
+		var w_name := String(right_hand_item.get("item_name")) if is_instance_valid(right_hand_item) and right_hand_item.get("item_name") != null else "Sword"
+		var is_d_atk: bool = is_instance_valid(right_hand_item) and bool(right_hand_item.get("is_dash_attack") == true)
+		_animator.trigger_attack(w_name, step, _get_combo_step_duration(step), is_d_atk)
+	elif is_instance_valid(animation_player):
+		var body_animation: StringName = animation_name
+		if not animation_player.has_animation(body_animation):
+			body_animation = &"attack"
+		if animation_player.has_animation(body_animation):
+			animation_player.speed_scale = _get_attack_speed_mult()
+			animation_player.play(body_animation, 0.025)
 
 
 func _get_combo_animation_name(step: int) -> StringName:
@@ -1076,45 +1359,43 @@ func _play_equipment_animation(
 
 
 func _get_attack_speed_mult() -> float:
+	var mult := maxf(_hero_atk_speed_mult * _weapon_atk_speed_mult, 0.5)
 	if is_inside_tree():
 		var mm := get_node_or_null("/root/ModMenu")
 		if mm != null and mm.get("attack_speed_mult") != null:
-			return clampf(float(mm.get("attack_speed_mult")), 1.0, 4.0)
-	return 1.0
+			mult *= clampf(float(mm.get("attack_speed_mult")), 1.0, 4.0)
+	return clampf(mult, 0.5, 5.0)
 
 
 func _get_combo_step_duration(step: int) -> float:
 	var animation_name: StringName = _get_combo_animation_name(step)
 	var duration: float = 0.05
-
-	var body_animation: StringName = animation_name
-
-	if not animation_player.has_animation(body_animation):
-		body_animation = &"attack"
-
-	if animation_player.has_animation(body_animation):
-		duration = maxf(
-			duration,
-			animation_player.get_animation(body_animation).length
-		)
+	var found_weapon_clip := false
 
 	var sword_player := _get_item_animation_player(right_hand_item)
-
 	if sword_player != null:
 		var sword_animation: StringName = animation_name
-
 		if not sword_player.has_animation(sword_animation):
 			sword_animation = &"attack"
-
 		if sword_player.has_animation(sword_animation):
 			duration = maxf(
 				duration,
 				sword_player.get_animation(sword_animation).length
 			)
+			found_weapon_clip = true
 
-	if step == 3:
+	if not found_weapon_clip and is_instance_valid(animation_player):
+		var body_animation: StringName = animation_name
+		if not animation_player.has_animation(body_animation):
+			body_animation = &"attack"
+		if animation_player.has_animation(body_animation):
+			duration = maxf(
+				duration,
+				animation_player.get_animation(body_animation).length
+			)
+
+	if step == 3 and is_instance_valid(right_hand_item) and String(right_hand_item.get("item_name")) == "Sword":
 		var shield_player := _get_item_animation_player(left_hand_item)
-
 		if (
 			shield_player != null
 			and shield_player.has_animation(&"attack_3")
@@ -1353,7 +1634,9 @@ func _start_invulnerability() -> void:
 # ==================================================
 
 func play_hurt_animation_if_available() -> void:
-	if animation_player.has_animation(&"hurt"):
+	if _animator != null:
+		_animator.trigger_hurt()
+	elif animation_player.has_animation(&"hurt"):
 		animation_player.play(&"hurt", 0.02)
 
 
@@ -1472,6 +1755,9 @@ func heal(amount: int) -> void:
 # ==================================================
 
 func _play_animation(animation_name: String) -> void:
+	if _animator != null:
+		# Procedural PlayerAnimator drives locomotion & body/hand poses cleanly.
+		return
 	if (
 		not is_instance_valid(animation_player)
 		or combo_active
@@ -1487,6 +1773,18 @@ func _play_animation(animation_name: String) -> void:
 		or not animation_player.is_playing()
 	):
 		animation_player.play(animation_name)
+
+
+func on_ranged_shot_recoil(is_heavy: bool = false) -> void:
+	if _animator != null:
+		_animator.trigger_ranged_recoil(is_heavy)
+
+
+func on_shield_impact_visual(was_parry: bool = false) -> void:
+	if _animator != null:
+		_animator.trigger_shield_impact(was_parry)
+	if was_parry:
+		trigger_camera_zoom_pulse(0.055, 0.14)
 
 
 func get_facing_direction() -> Vector2:
@@ -1524,9 +1822,121 @@ func _sync_joystick_weapon_visual() -> void:
 		var w_name := String(right_hand_item.get("item_name")) if right_hand_item.get("item_name") != null else "Weapon"
 		var w_icon := right_hand_item.get("weapon_icon") as Texture2D
 		var a_label := String(right_hand_item.get("action_label")) if right_hand_item.get("action_label") != null else "ATTACK"
+		if right_hand_item.has_method("get_action_badge_text"):
+			a_label = String(right_hand_item.call("get_action_badge_text"))
 		var tint_val: Variant = right_hand_item.get("button_tint")
 		var tint: Color = tint_val if tint_val is Color else Color.WHITE
 		joystick_node.call("set_attack_weapon_visual", w_name, w_icon, a_label, tint)
+
+
+func _apply_hero_and_run_perks() -> void:
+	if not _base_captured:
+		_base_captured = true
+		_base_max_health = max_health
+		_base_max_stamina = max_stamina
+		_base_block_cost = stamina_block_hit_cost
+		_base_dash_cooldown = dash_cooldown
+
+	max_health = _base_max_health
+	max_stamina = _base_max_stamina
+	stamina_block_hit_cost = _base_block_cost
+	dash_cooldown = _base_dash_cooldown
+	max_dash_charges = 1
+	max_flask_charges = 1
+	flask_heal_amount = 35
+
+	var sv := get_node_or_null("/root/SaveManager")
+	var hero_id := "vanguard"
+	var vit_lv := 0
+	var buck_lv := 0
+	var agil_lv := 0
+	var alch_lv := 0
+	if sv != null:
+		hit_haptic_enabled = bool(sv.get("haptics_enabled"))
+		hero_id = String(sv.get("selected_hero"))
+		if sv.has_method("get_stat_level"):
+			vit_lv = int(sv.call("get_stat_level", "vitality"))
+			buck_lv = int(sv.call("get_stat_level", "buckler"))
+			agil_lv = int(sv.call("get_stat_level", "agility"))
+			alch_lv = int(sv.call("get_stat_level", "alchemist"))
+
+	var hero := HERO_CATALOG.get_hero(hero_id)
+	if is_instance_valid(body_sprite):
+		var b_tex := load(String(hero["body_tex"])) as Texture2D
+		if b_tex != null:
+			body_sprite.texture = b_tex
+		var hat_path := String(hero.get("hat_tex", ""))
+		if not hat_path.is_empty():
+			if not is_instance_valid(_hat_sprite):
+				_hat_sprite = Sprite2D.new()
+				_hat_sprite.name = "HeroHatSprite"
+				_hat_sprite.position = Vector2(0.0, -48.0)
+				_hat_sprite.scale = Vector2(0.75, 0.75)
+				body_sprite.add_child(_hat_sprite)
+			_hat_sprite.texture = load(hat_path) as Texture2D
+			_hat_sprite.visible = true
+		elif is_instance_valid(_hat_sprite):
+			_hat_sprite.visible = false
+
+	var h_tex := load(String(hero["hand_tex"])) as Texture2D
+	if h_tex != null:
+		var l_spr := get_node_or_null("LeftHandPivot/LeftHandSprite") as Sprite2D
+		var r_spr := get_node_or_null("RightHandPivot/RightHandSprite") as Sprite2D
+		if is_instance_valid(l_spr):
+			l_spr.texture = h_tex
+		if is_instance_valid(r_spr):
+			r_spr.texture = h_tex
+
+	max_health = maxi(max_health + int(hero["max_health_bonus"]) + vit_lv * 15, 25)
+	max_stamina = maxf(max_stamina + float(hero["max_stamina_bonus"]) + float(buck_lv * 15), 20.0)
+	stamina_block_hit_cost = maxf(stamina_block_hit_cost * float(hero["block_cost_mult"]) * (1.0 - 0.06 * float(buck_lv)), 4.0)
+	dash_cooldown = maxf(dash_cooldown * float(hero["dash_cd_mult"]) * (1.0 - 0.06 * float(agil_lv)), 0.15)
+	base_move_speed = 300.0 * float(hero["speed_mult"]) * (1.0 + 0.05 * float(agil_lv))
+	_hero_melee_dmg_mult = float(hero["melee_dmg_mult"])
+	_hero_ranged_dmg_mult = float(hero["ranged_dmg_mult"])
+	_hero_atk_speed_mult = float(hero["attack_speed_mult"])
+	max_flask_charges = 1 + (1 if alch_lv >= 2 else 0) + (1 if alch_lv >= 4 else 0)
+	flask_heal_amount = 35 + alch_lv * 10
+
+	var sm := get_node_or_null("/root/SceneManager")
+	if sm != null and sm.has_method("get_run_state"):
+		var rs: Dictionary = sm.call("get_run_state")
+		if bool(rs.get("starter_iron", false)):
+			max_health += 35
+	if sm != null and sm.has_method("has_run_perk"):
+		if bool(sm.call("has_run_perk", "vitality_surge")):
+			max_health += 30
+		if bool(sm.call("has_run_perk", "iron_parry")):
+			max_stamina += 30.0
+		if bool(sm.call("has_run_perk", "double_dash")):
+			max_dash_charges = 2
+		if bool(sm.call("has_run_perk", "battle_haste")):
+			base_move_speed *= 1.15
+			_hero_atk_speed_mult *= 1.20
+
+	SPEED = base_move_speed
+
+
+func use_heal_flask() -> bool:
+	var mm := get_node_or_null("/root/ModMenu")
+	var inf_flask := mm != null and bool(mm.get("infinite_flasks"))
+	if is_dead or (not inf_flask and flask_charges <= 0) or current_health >= max_health:
+		return false
+	if not inf_flask:
+		flask_charges = maxi(flask_charges - 1, 0)
+	else:
+		flask_charges = maxi(flask_charges, max_flask_charges)
+	heal(flask_heal_amount)
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("play_heal_chime"):
+		am.call("play_heal_chime")
+	flask_changed.emit(flask_charges, max_flask_charges, flask_heal_amount)
+	return true
+
+
+func refill_heal_flask(amount: int = 1) -> void:
+	flask_charges = clampi(flask_charges + amount, 0, max_flask_charges)
+	flask_changed.emit(flask_charges, max_flask_charges, flask_heal_amount)
 
 
 func _sync_joystick_attack_ready(is_ready: bool) -> void:
@@ -1543,6 +1953,8 @@ func grant_counter_empower(duration: float = 2.8) -> void:
 	var scene := get_tree().current_scene if is_inside_tree() else null
 	if scene != null:
 		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -34.0), "COUNTER READY!", Color(0.45, 0.95, 1.0, 1.0), 15)
+		if scene.has_method("register_style_parry"):
+			scene.call("register_style_parry")
 
 
 func consume_counter_empower() -> bool:

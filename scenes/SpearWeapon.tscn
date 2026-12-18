@@ -48,7 +48,7 @@ tracks/2/keys = {
 
 [sub_resource type="Animation" id="Animation_thrust1"]
 resource_name = "attack"
-length = 0.42
+length = 0.38
 step = 0.01
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -57,10 +57,10 @@ tracks/0/path = NodePath("GripPivot:position")
 tracks/0/interp = 2
 tracks/0/loop_wrap = true
 tracks/0/keys = {
-"times": PackedFloat32Array(0, 0.09, 0.17, 0.27, 0.42),
+"times": PackedFloat32Array(0, 0.08, 0.15, 0.24, 0.38),
 "transitions": PackedFloat32Array(1, 1, 1, 1, 1),
 "update": 0,
-"values": [Vector2(0, 0), Vector2(-6, 12), Vector2(16, -34), Vector2(12, -24), Vector2(0, 0)]
+"values": [Vector2(0, 0), Vector2(4, 15), Vector2(-6, -38), Vector2(-4, -26), Vector2(0, 0)]
 }
 tracks/1/type = "value"
 tracks/1/imported = false
@@ -69,19 +69,31 @@ tracks/1/path = NodePath("GripPivot:rotation")
 tracks/1/interp = 2
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(0, 0.09, 0.17, 0.42),
+"times": PackedFloat32Array(0, 0.08, 0.15, 0.38),
 "transitions": PackedFloat32Array(1, 1, 1, 1),
 "update": 0,
-"values": [0.5235988, 0.62, 0.44, 0.5235988]
+"values": [0.5235988, 0.57, 0.48, 0.5235988]
 }
-tracks/2/type = "method"
+tracks/2/type = "value"
 tracks/2/imported = false
 tracks/2/enabled = true
-tracks/2/path = NodePath(".")
-tracks/2/interp = 1
+tracks/2/path = NodePath("GripPivot:scale")
+tracks/2/interp = 2
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(0.08, 0.11, 0.28),
+"times": PackedFloat32Array(0, 0.08, 0.15, 0.38),
+"transitions": PackedFloat32Array(1, 1, 1, 1),
+"update": 0,
+"values": [Vector2(1, 1), Vector2(0.95, 0.94), Vector2(0.96, 1.12), Vector2(1, 1)]
+}
+tracks/3/type = "method"
+tracks/3/imported = false
+tracks/3/enabled = true
+tracks/3/path = NodePath(".")
+tracks/3/interp = 1
+tracks/3/loop_wrap = true
+tracks/3/keys = {
+"times": PackedFloat32Array(0.07, 0.1, 0.26),
 "transitions": PackedFloat32Array(1, 1, 1),
 "values": [{
 "args": [],
@@ -97,7 +109,7 @@ tracks/2/keys = {
 
 [sub_resource type="Animation" id="Animation_thrust2"]
 resource_name = "attack_2"
-length = 0.44
+length = 0.4
 step = 0.01
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -106,10 +118,10 @@ tracks/0/path = NodePath("GripPivot:position")
 tracks/0/interp = 2
 tracks/0/loop_wrap = true
 tracks/0/keys = {
-"times": PackedFloat32Array(0, 0.09, 0.18, 0.29, 0.44),
+"times": PackedFloat32Array(0, 0.08, 0.16, 0.26, 0.4),
 "transitions": PackedFloat32Array(1, 1, 1, 1, 1),
 "update": 0,
-"values": [Vector2(0, 0), Vector2(-4, 14), Vector2(18, -38), Vector2(12, -26), Vector2(0, 0)]
+"values": [Vector2(0, 0), Vector2(2, 16), Vector2(-8, -42), Vector2(-4, -28), Vector2(0, 0)]
 }
 tracks/1/type = "value"
 tracks/1/imported = false
@@ -118,19 +130,31 @@ tracks/1/path = NodePath("GripPivot:rotation")
 tracks/1/interp = 2
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(0, 0.09, 0.18, 0.44),
+"times": PackedFloat32Array(0, 0.08, 0.16, 0.4),
 "transitions": PackedFloat32Array(1, 1, 1, 1),
 "update": 0,
-"values": [0.5235988, 0.36, 0.56, 0.5235988]
+"values": [0.5235988, 0.44, 0.56, 0.5235988]
 }
-tracks/2/type = "method"
+tracks/2/type = "value"
 tracks/2/imported = false
 tracks/2/enabled = true
-tracks/2/path = NodePath(".")
-tracks/2/interp = 1
+tracks/2/path = NodePath("GripPivot:scale")
+tracks/2/interp = 2
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(0.08, 0.12, 0.30),
+"times": PackedFloat32Array(0, 0.08, 0.16, 0.4),
+"transitions": PackedFloat32Array(1, 1, 1, 1),
+"update": 0,
+"values": [Vector2(1, 1), Vector2(0.95, 0.94), Vector2(0.94, 1.14), Vector2(1, 1)]
+}
+tracks/3/type = "method"
+tracks/3/imported = false
+tracks/3/enabled = true
+tracks/3/path = NodePath(".")
+tracks/3/interp = 1
+tracks/3/loop_wrap = true
+tracks/3/keys = {
+"times": PackedFloat32Array(0.07, 0.11, 0.28),
 "transitions": PackedFloat32Array(1, 1, 1),
 "values": [{
 "args": [],
@@ -146,7 +170,7 @@ tracks/2/keys = {
 
 [sub_resource type="Animation" id="Animation_thrust3"]
 resource_name = "attack_3"
-length = 0.56
+length = 0.52
 step = 0.01
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -155,10 +179,10 @@ tracks/0/path = NodePath("GripPivot:position")
 tracks/0/interp = 2
 tracks/0/loop_wrap = true
 tracks/0/keys = {
-"times": PackedFloat32Array(0, 0.12, 0.24, 0.38, 0.56),
+"times": PackedFloat32Array(0, 0.11, 0.22, 0.34, 0.52),
 "transitions": PackedFloat32Array(1, 1, 1, 1, 1),
 "update": 0,
-"values": [Vector2(0, 0), Vector2(-10, 20), Vector2(26, -50), Vector2(18, -32), Vector2(0, 0)]
+"values": [Vector2(0, 0), Vector2(6, 22), Vector2(-10, -56), Vector2(-6, -38), Vector2(0, 0)]
 }
 tracks/1/type = "value"
 tracks/1/imported = false
@@ -167,10 +191,10 @@ tracks/1/path = NodePath("GripPivot:scale")
 tracks/1/interp = 2
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(0, 0.12, 0.24, 0.56),
+"times": PackedFloat32Array(0, 0.11, 0.22, 0.52),
 "transitions": PackedFloat32Array(1, 1, 1, 1),
 "update": 0,
-"values": [Vector2(1, 1), Vector2(0.95, 0.95), Vector2(1.06, 1.12), Vector2(1, 1)]
+"values": [Vector2(1, 1), Vector2(0.92, 0.92), Vector2(0.95, 1.22), Vector2(1, 1)]
 }
 tracks/2/type = "method"
 tracks/2/imported = false
@@ -179,7 +203,7 @@ tracks/2/path = NodePath(".")
 tracks/2/interp = 1
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(0.11, 0.15, 0.40),
+"times": PackedFloat32Array(0.1, 0.14, 0.37),
 "transitions": PackedFloat32Array(1, 1, 1),
 "values": [{
 "args": [],

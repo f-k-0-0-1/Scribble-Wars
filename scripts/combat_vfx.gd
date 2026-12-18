@@ -6,6 +6,7 @@ const BLAST_TEX_PATH := "res://assets/PNG/other (128px)/effect_blast.png"
 const SHOT_BLAST_TEX_PATH := "res://assets/PNG/other (128px)/effect_shotLarge.png"
 
 static var _hitstop_token: int = 0
+static var _kill_cam_until_msec: int = 0
 static var _blast_tex: Texture2D = null
 static var _shot_blast_tex: Texture2D = null
 
@@ -13,10 +14,22 @@ static var _shot_blast_tex: Texture2D = null
 static func hitstop(tree: SceneTree, duration: float = 0.04, scale: float = 0.12) -> void:
 	if tree == null or duration <= 0.0:
 		return
+	if Time.get_ticks_msec() < _kill_cam_until_msec:
+		return
 	_hitstop_token += 1
 	var my_token := _hitstop_token
 	Engine.time_scale = clampf(scale, 0.05, 1.0)
 	_restore_hitstop_async(tree, duration, my_token)
+
+
+static func trigger_kill_cam(tree: SceneTree, duration_real: float = 0.25, slow_scale: float = 0.25) -> void:
+	if tree == null or duration_real <= 0.0:
+		return
+	_hitstop_token += 1
+	var my_token := _hitstop_token
+	_kill_cam_until_msec = Time.get_ticks_msec() + int(duration_real * 1000.0)
+	Engine.time_scale = clampf(slow_scale, 0.08, 1.0)
+	_restore_hitstop_async(tree, duration_real, my_token)
 
 
 static func _restore_hitstop_async(tree: SceneTree, duration: float, token: int) -> void:
@@ -229,3 +242,99 @@ static func spawn_footstep_dust(
 	tw.tween_property(puff, "scale", Vector2(1.8, 1.8), 0.24)
 	tw.tween_property(puff, "modulate:a", 0.0, 0.24)
 	tw.chain().tween_callback(puff.queue_free)
+
+
+static func spawn_shell_casing(
+	parent: Node,
+	world_pos: Vector2,
+	eject_dir: Vector2,
+	color: Color = Color(1.0, 0.82, 0.32, 0.95)
+) -> void:
+	if not is_instance_valid(parent) or not parent.is_inside_tree():
+		return
+	var dir := eject_dir.normalized() if eject_dir.length_squared() > 0.001 else Vector2.RIGHT
+	var casing := Polygon2D.new()
+	casing.polygon = PackedVector2Array([
+		Vector2(-3.5, -1.6),
+		Vector2(3.5, -1.6),
+		Vector2(3.5, 1.6),
+		Vector2(-3.5, 1.6),
+	])
+	casing.color = color
+	casing.top_level = true
+	casing.global_position = world_pos
+	casing.rotation = randf_range(0.0, TAU)
+	casing.z_index = 132
+	parent.add_child(casing)
+
+	var arc_end := world_pos + dir * randf_range(26.0, 44.0) + Vector2(0.0, randf_range(8.0, 18.0))
+	var tw := casing.create_tween().set_parallel(true)
+	tw.tween_property(casing, "global_position", arc_end, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(casing, "rotation", casing.rotation + randf_range(7.0, 12.0), 0.34)
+	tw.tween_property(casing, "modulate:a", 0.0, 0.34).set_delay(0.14)
+	tw.chain().tween_callback(casing.queue_free)
+
+
+static func spawn_parry_ring(
+	parent: Node,
+	world_pos: Vector2,
+	forward_dir: Vector2 = Vector2.RIGHT,
+	color: Color = Color(0.38, 0.96, 1.0, 0.92)
+) -> void:
+	if not is_instance_valid(parent) or not parent.is_inside_tree():
+		return
+	var ring := Line2D.new()
+	ring.top_level = true
+	ring.global_position = world_pos
+	ring.z_index = 148
+	ring.width = 6.0
+	ring.default_color = color
+	ring.closed = true
+	ring.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	ring.end_cap_mode = Line2D.LINE_CAP_ROUND
+	var pts := 18
+	for i in range(pts):
+		var a := float(i) / float(pts) * TAU
+		ring.add_point(Vector2.RIGHT.rotated(a) * 14.0)
+	parent.add_child(ring)
+
+	var tw := ring.create_tween().set_parallel(true)
+	tw.tween_property(ring, "scale", Vector2(3.6, 3.6), 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ring, "width", 1.2, 0.22)
+	tw.tween_property(ring, "default_color:a", 0.0, 0.22)
+	tw.chain().tween_callback(ring.queue_free)
+
+	spawn_slash_arc(parent, world_pos + forward_dir.normalized() * 10.0, forward_dir, color, 44.0, 125.0)
+
+
+static func spawn_explosion_blast(
+	parent: Node,
+	world_pos: Vector2,
+	radius: float = 165.0,
+	color: Color = Color(1.0, 0.42, 0.16, 0.95)
+) -> void:
+	if not is_instance_valid(parent) or not parent.is_inside_tree():
+		return
+
+	var ring := Line2D.new()
+	ring.top_level = true
+	ring.global_position = world_pos
+	ring.z_index = 148
+	ring.width = 10.0
+	ring.default_color = color
+	ring.closed = true
+	var pts := 24
+	for i in range(pts):
+		var a := float(i) / float(pts) * TAU
+		ring.add_point(Vector2.RIGHT.rotated(a) * 18.0)
+	parent.add_child(ring)
+
+	var target_scale := maxf(radius / 18.0, 2.0)
+	var tw := ring.create_tween().set_parallel(true)
+	tw.tween_property(ring, "scale", Vector2(target_scale, target_scale), 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ring, "width", 1.5, 0.24)
+	tw.tween_property(ring, "default_color:a", 0.0, 0.24)
+	tw.chain().tween_callback(ring.queue_free)
+
+	spawn_hit_sparks(parent, world_pos, Vector2.UP, color, 14, 0.85)
+	spawn_hit_sparks(parent, world_pos, Vector2.LEFT, Color(1.0, 0.86, 0.35, 1.0), 8, 0.55)

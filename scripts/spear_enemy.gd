@@ -171,11 +171,17 @@ func _physics_process(delta: float) -> void:
 				return
 
 			if distance_to_player <= attack_range:
-				velocity = Vector2.ZERO
 				_face_direction(player.global_position - global_position)
-
 				if can_attack and not attack_in_progress:
-					_start_attack()
+					if SQUAD_TACTICS.try_acquire_attack_slot(self, 2, 1.2):
+						velocity = Vector2.ZERO
+						_start_attack()
+					else:
+						velocity = _compute_squad_flank_velocity(player, attack_range * 1.32, maxf(strafe_speed * 1.45, 88.0))
+						move_and_slide()
+						_play_animation(move_animation)
+				else:
+					velocity = Vector2.ZERO
 			else:
 				_chase_player(delta)
 
@@ -434,6 +440,7 @@ func _start_attack() -> void:
 		return
 
 	attack_in_progress = false
+	SQUAD_TACTICS.release_attack_slot(self)
 	state = EnemyState.CHASE
 	_play_animation(move_animation)
 
@@ -441,6 +448,7 @@ func _start_attack() -> void:
 
 
 func _finish_attack_early() -> void:
+	SQUAD_TACTICS.release_attack_slot(self)
 	_lunge_active = false
 	spear_hitbox.set_deferred("monitoring", false)
 	attack_in_progress = false

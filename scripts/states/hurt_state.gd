@@ -10,11 +10,8 @@ func enter(_previous_state_name: String, data: Dictionary = {}) -> void:
 
 	hurt_timer = maxf(float(data.get("duration", 0.25)), 0.0)
 
-	# A hurt animation is optional; if absent, return to locomotion clips.
-	if player.animation_player.has_animation(&"hurt"):
-		player.play_hurt_animation_if_available()
-	else:
-		player._play_current_locomotion_animation()
+	player.play_hurt_animation_if_available()
+	player._play_current_locomotion_animation()
 
 
 func physics_update(delta: float) -> void:

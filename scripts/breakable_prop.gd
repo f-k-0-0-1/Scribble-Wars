@@ -2,6 +2,7 @@ extends StaticBody2D
 
 const FLOATING_DAMAGE := preload("res://scripts/floating_damage.gd")
 const COMBAT_VFX := preload("res://scripts/combat_vfx.gd")
+const CURRENCY_SCRIPT := preload("res://scripts/currency_pickup.gd")
 const HEALTH_PICKUP_SCENE: PackedScene = preload("res://scenes/health_pickup.tscn")
 
 @export var max_health: int = 30
@@ -36,8 +37,8 @@ func take_damage(amount: int, _attacker: Node2D = null) -> void:
 		tween.tween_property(sprite, "modulate", Color.WHITE, 0.14)
 
 	var audio_manager := get_node_or_null("/root/AudioManager")
-	if audio_manager != null and audio_manager.has_method("play_shield_impact"):
-		audio_manager.call("play_shield_impact")
+	if audio_manager != null and audio_manager.has_method("play_material_impact"):
+		audio_manager.call("play_material_impact", "wood")
 
 	if current_health <= 0:
 		_shatter()
@@ -58,8 +59,20 @@ func _shatter() -> void:
 
 	if randf() <= drop_health_chance:
 		call_deferred("_spawn_drop_deferred")
+	call_deferred("_spawn_coin_deferred")
 
 	queue_free()
+
+
+func _spawn_coin_deferred() -> void:
+	var target_parent: Node = get_tree().current_scene if is_inside_tree() else null
+	if target_parent == null:
+		return
+	var coin := Area2D.new()
+	coin.set_script(CURRENCY_SCRIPT)
+	coin.call("configure", "gold", randi_range(6, 12))
+	target_parent.add_child(coin)
+	coin.global_position = global_position + Vector2(randf_range(-14.0, 14.0), randf_range(-14.0, 14.0))
 
 
 func _spawn_drop_deferred() -> void:

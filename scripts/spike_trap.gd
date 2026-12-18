@@ -6,6 +6,9 @@ enum TrapState {
 	ACTIVE
 }
 
+const FLOATING_DAMAGE := preload("res://scripts/floating_damage.gd")
+const COMBAT_VFX := preload("res://scripts/combat_vfx.gd")
+
 @export var damage: int = 18
 @export var idle_duration: float = 1.6
 @export var warning_duration: float = 0.65
@@ -125,6 +128,20 @@ func _play_trap_sfx(method_name: String) -> void:
 func _on_body_entered(body: Node2D) -> void:
 	if state == TrapState.ACTIVE:
 		_try_damage_body(body)
+	elif is_instance_valid(body) and body.is_in_group("enemy") and body.get("is_dead") != true:
+		var mm := get_node_or_null("/root/ModMenu")
+		if mm != null and bool(mm.get("disable_traps")):
+			return
+		# Shoving or staggering an enemy onto an idle/warning trap springs it immediately!
+		var in_kb := float(body.get("knockback_timer")) > 0.0 if body.get("knockback_timer") != null else false
+		var staggered := bool(body.get("is_staggered")) if body.get("is_staggered") != null else false
+		if in_kb or staggered:
+			_timer = 0.0
+			_set_state(TrapState.ACTIVE)
+			_try_damage_body(body)
+			var scene := get_tree().current_scene if is_inside_tree() else null
+			if scene != null:
+				FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -22.0), "TRAP SNAP!", Color(1.0, 0.55, 0.25, 1.0), 15)
 
 
 func _damage_overlapping_bodies() -> void:
@@ -147,4 +164,13 @@ func _try_damage_body(body: Node2D) -> void:
 		return
 
 	_hit_bodies.append(body)
-	body.call("take_damage", damage, self)
+	var dealt := damage
+	if body.is_in_group("enemy"):
+		dealt = maxi(roundi(float(damage) * 1.4), damage + 6)
+		body.set_meta("last_hazard_source", "SPIKES")
+		body.set_meta("last_hazard_msec", Time.get_ticks_msec())
+		var scene := get_tree().current_scene if is_inside_tree() else null
+		if scene != null:
+			COMBAT_VFX.spawn_hit_sparks(scene, global_position, Vector2.UP, Color(1.0, 0.35, 0.22, 1.0), 6, 0.3)
+	var p := get_tree().get_first_node_in_group("player") as Node2D if (body.is_in_group("enemy") and is_inside_tree()) else null
+	body.call("take_damage", dealt, p if is_instance_valid(p) else self)

@@ -3,6 +3,8 @@ extends CanvasLayer
 
 signal joystick_moved(direction: Vector2)
 signal sword_pressed
+signal attack_held_started
+signal attack_held_released
 signal shield_pressed
 signal shield_released
 signal dash_pressed
@@ -37,7 +39,8 @@ func _ready() -> void:
 	left_touch_zone.mouse_filter = Control.MOUSE_FILTER_STOP
 
 	# Connect mobile combat buttons.
-	sword_button.pressed.connect(_on_sword_pressed)
+	sword_button.button_down.connect(_on_sword_down)
+	sword_button.button_up.connect(_on_sword_up)
 	shield_button.button_down.connect(_on_shield_pressed)
 	shield_button.button_up.connect(_on_shield_released)
 	if is_instance_valid(dash_button):
@@ -114,9 +117,19 @@ func reset_joystick() -> void:
 	joystick_moved.emit(Vector2.ZERO)
 
 
-func _on_sword_pressed() -> void:
+func _on_sword_down() -> void:
 	_punch_attack_button(Vector2(0.86, 0.86))
+	attack_held_started.emit()
 	sword_pressed.emit()
+
+
+func _on_sword_up() -> void:
+	attack_held_released.emit()
+
+
+func set_attack_badge_text(badge_text: String) -> void:
+	if is_instance_valid(action_label) and not badge_text.is_empty():
+		action_label.text = badge_text.to_upper()
 
 
 func _on_shield_pressed() -> void:

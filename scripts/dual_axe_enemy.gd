@@ -184,9 +184,14 @@ func _physics_process(delta: float) -> void:
 				return
 
 			if distance <= attack_range and can_attack:
-				velocity = Vector2.ZERO
 				_face_direction(player.global_position - global_position)
-				_start_attack()
+				if SQUAD_TACTICS.try_acquire_attack_slot(self, 2, 1.35):
+					velocity = Vector2.ZERO
+					_start_attack()
+				else:
+					velocity = _compute_squad_flank_velocity(player, attack_range * 1.28, maxf(chase_speed * 0.52, 85.0))
+					move_and_slide()
+					_play_animation(move_animation)
 			else:
 				_chase_player(delta)
 
@@ -499,6 +504,7 @@ func _finish_attack() -> void:
 	attack_phase = 0
 	attack_elapsed = 0.0
 	velocity = Vector2.ZERO
+	SQUAD_TACTICS.release_attack_slot(self)
 
 	body_pivot.position = Vector2.ZERO
 	body_pivot.rotation = 0.0

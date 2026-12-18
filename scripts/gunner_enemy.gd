@@ -270,12 +270,13 @@ func _update_free_movement(player_distance: float, can_see_player: bool) -> void
 	var direction: Vector2 = (player.global_position - global_position).normalized()
 	var perp := Vector2(-direction.y, direction.x) * (_strafe_sign * strafe_speed)
 
+	var sep_flank := _compute_squad_flank_velocity(player, preferred_distance, strafe_speed) * 0.35
 	if player_distance < preferred_distance - distance_tolerance:
-		velocity = -direction * retreat_speed + perp * 0.5
+		velocity = -direction * retreat_speed + perp * 0.5 + sep_flank
 	elif player_distance > preferred_distance + distance_tolerance:
-		velocity = direction * approach_speed + perp * 0.5
+		velocity = direction * approach_speed + perp * 0.5 + sep_flank
 	else:
-		velocity = perp
+		velocity = perp + sep_flank
 
 	move_and_slide()
 

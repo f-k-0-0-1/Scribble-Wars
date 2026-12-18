@@ -105,7 +105,7 @@ func _on_body_entered(body: Node2D) -> void:
 
 	var scene := get_tree().current_scene
 	if is_reflected:
-		if body.is_in_group("enemy"):
+		if body.is_in_group("enemy") or body.is_in_group("breakable"):
 			has_hit = true
 			if body.has_method("take_damage"):
 				body.take_damage(reflected_damage, valid_shooter)
@@ -113,6 +113,12 @@ func _on_body_entered(body: Node2D) -> void:
 				COMBAT_VFX.spawn_hit_sparks(scene, global_position, -direction, Color(0.45, 0.95, 1.0, 1.0), 8, 0.36)
 			queue_free()
 			return
+	elif body.is_in_group("hazards"):
+		has_hit = true
+		if body.has_method("take_damage"):
+			body.take_damage(damage, valid_shooter)
+		queue_free()
+		return
 	elif body.is_in_group("player"):
 		has_hit = true
 
@@ -125,6 +131,9 @@ func _on_body_entered(body: Node2D) -> void:
 	# Remove the bullet when it hits a wall.
 	if body is StaticBody2D or body is TileMapLayer:
 		has_hit = true
+		var am := get_node_or_null("/root/AudioManager")
+		if am != null and am.has_method("play_material_impact"):
+			am.call("play_material_impact", "stone")
 		if scene != null:
 			COMBAT_VFX.spawn_hit_sparks(scene, global_position, -direction, Color(1.0, 0.65, 0.35, 0.9), 4, 0.2)
 		queue_free()
