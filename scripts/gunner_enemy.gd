@@ -440,8 +440,6 @@ func take_damage(amount: int, attacker: Node2D = null) -> void:
 		player = attacker
 		_aggro_alert_timer = 4.5
 
-	print("Gunner health: %d/%d" % [current_health, max_health])
-
 	if current_health <= 0:
 		_die()
 

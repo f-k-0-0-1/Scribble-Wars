@@ -2,6 +2,7 @@
 extends Control
 
 const UI_THEME := preload("res://scripts/ui_theme.gd")
+const CREST_TEX: Texture2D = preload("res://assets/PNG/Double (128px)/Items/weapon_longsword.png")
 
 const LOADING_TIPS := [
 	"TIP: Hold Bow Attack to fire a piercing Power Shot!",
@@ -67,7 +68,7 @@ func _apply_loading_ui_polish() -> void:
 	move_child(card, mini(1, get_child_count() - 1))
 
 	_crest_icon = TextureRect.new()
-	_crest_icon.texture = load("res://assets/PNG/Double (128px)/Items/weapon_longsword.png")
+	_crest_icon.texture = CREST_TEX
 	_crest_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_crest_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_crest_icon.anchor_left = 0.5

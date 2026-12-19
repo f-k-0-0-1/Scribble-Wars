@@ -13,6 +13,18 @@ signal menu_requested
 @onready var menu_button: Button = $Backdrop/Panel/VBox/MenuButton
 
 var _haptics_button: Button = null
+var _comfort_btn: Button = null
+var _main_vbox: VBoxContainer = null
+var _settings_scroll: ScrollContainer = null
+var _sld_touch_scale: HSlider = null
+var _lbl_touch_scale: Label = null
+var _sld_touch_opacity: HSlider = null
+var _lbl_touch_opacity: Label = null
+var _sld_shake: HSlider = null
+var _lbl_shake: Label = null
+var _btn_dmg_nums: Button = null
+var _btn_auto_aim: Button = null
+var _btn_reset_hints: Button = null
 
 
 func _ready() -> void:
@@ -43,17 +55,27 @@ func _setup_extra_buttons() -> void:
 	var vbox := get_node_or_null("Backdrop/Panel/VBox") as VBoxContainer
 	if panel == null or vbox == null:
 		return
+	_main_vbox = vbox
 	panel.offset_left = -225.0
 	panel.offset_right = 225.0
-	panel.offset_top = -246.0
-	panel.offset_bottom = 246.0
+	panel.offset_top = -256.0
+	panel.offset_bottom = 256.0
 	if "custom_maximum_size" in vbox:
-		vbox.set("custom_maximum_size", Vector2(380.0, 456.0))
-	vbox.add_theme_constant_override("separation", 10)
+		vbox.set("custom_maximum_size", Vector2(380.0, 476.0))
+	vbox.add_theme_constant_override("separation", 9)
+
+	_comfort_btn = Button.new()
+	_comfort_btn.name = "ComfortSettingsButton"
+	_comfort_btn.text = "COMFORT & TOUCH"
+	_comfort_btn.custom_minimum_size = Vector2(0.0, 36.0)
+	_comfort_btn.focus_mode = Control.FOCUS_NONE
+	_comfort_btn.pressed.connect(_open_comfort_settings)
+	vbox.add_child(_comfort_btn)
+	vbox.move_child(_comfort_btn, mini(4, vbox.get_child_count() - 1))
 
 	_haptics_button = Button.new()
 	_haptics_button.name = "HapticsButton"
-	_haptics_button.custom_minimum_size = Vector2(0.0, 36.0)
+	_haptics_button.custom_minimum_size = Vector2(0.0, 34.0)
 	_haptics_button.focus_mode = Control.FOCUS_NONE
 	_haptics_button.pressed.connect(_on_haptics_toggled)
 	vbox.add_child(_haptics_button)
@@ -62,7 +84,7 @@ func _setup_extra_buttons() -> void:
 	var dev_btn := Button.new()
 	dev_btn.name = "DevModButton"
 	dev_btn.text = "DEV MOD MENU"
-	dev_btn.custom_minimum_size = Vector2(0.0, 36.0)
+	dev_btn.custom_minimum_size = Vector2(0.0, 34.0)
 	dev_btn.focus_mode = Control.FOCUS_NONE
 	dev_btn.pressed.connect(func() -> void:
 		AudioManager.play_button_click()
@@ -71,6 +93,204 @@ func _setup_extra_buttons() -> void:
 			mm.call("open_code_or_menu")
 	)
 	vbox.add_child(dev_btn)
+	_build_comfort_settings_view(panel)
+
+
+func _build_comfort_settings_view(panel: Control) -> void:
+	_settings_scroll = ScrollContainer.new()
+	_settings_scroll.name = "ComfortSettingsScroll"
+	_settings_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_settings_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_settings_scroll.custom_minimum_size = Vector2(380.0, 440.0)
+	_settings_scroll.visible = false
+	panel.add_child(_settings_scroll)
+
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	_settings_scroll.add_child(margin)
+
+	var svb := VBoxContainer.new()
+	svb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	svb.add_theme_constant_override("separation", 12)
+	margin.add_child(svb)
+
+	var hdr := Label.new()
+	hdr.text = "COMFORT & TOUCH"
+	hdr.custom_minimum_size = Vector2(0.0, 30.0)
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UI_THEME.style_label(hdr, 20, UI_THEME.COL_INK_DARK)
+	svb.add_child(hdr)
+
+	var ts := _add_comfort_slider(svb, "TOUCH SCALE: 100%", 0.70, 1.40, 0.05, func(val: float) -> void:
+		var sv := get_node_or_null("/root/SaveManager")
+		if sv != null and sv.has_method("set_touch_scale"):
+			sv.call("set_touch_scale", val)
+		_lbl_touch_scale.text = "TOUCH SCALE: %d%%" % roundi(val * 100.0)
+		_apply_touch_live()
+	)
+	_sld_touch_scale = ts["slider"]
+	_lbl_touch_scale = ts["label"]
+
+	var to := _add_comfort_slider(svb, "TOUCH OPACITY: 85%", 0.35, 1.0, 0.05, func(val: float) -> void:
+		var sv := get_node_or_null("/root/SaveManager")
+		if sv != null and sv.has_method("set_touch_opacity"):
+			sv.call("set_touch_opacity", val)
+		_lbl_touch_opacity.text = "TOUCH OPACITY: %d%%" % roundi(val * 100.0)
+		_apply_touch_live()
+	)
+	_sld_touch_opacity = to["slider"]
+	_lbl_touch_opacity = to["label"]
+
+	var sh := _add_comfort_slider(svb, "SCREEN SHAKE: 100%", 0.0, 1.0, 0.05, func(val: float) -> void:
+		var sv := get_node_or_null("/root/SaveManager")
+		if sv != null and sv.has_method("set_screen_shake_scale"):
+			sv.call("set_screen_shake_scale", val)
+		_lbl_shake.text = "SCREEN SHAKE: %d%%" % roundi(val * 100.0)
+	)
+	_sld_shake = sh["slider"]
+	_lbl_shake = sh["label"]
+
+	_btn_dmg_nums = Button.new()
+	_btn_dmg_nums.custom_minimum_size = Vector2(0.0, 36.0)
+	_btn_dmg_nums.focus_mode = Control.FOCUS_NONE
+	_btn_dmg_nums.pressed.connect(_on_toggle_dmg_numbers)
+	UI_THEME.style_button(_btn_dmg_nums, UI_THEME.COL_PARCHMENT_CARD, UI_THEME.COL_GOLD, Color(0.84, 0.68, 0.24, 1.0), UI_THEME.COL_INK_DARK, 13)
+	svb.add_child(_btn_dmg_nums)
+
+	_btn_auto_aim = Button.new()
+	_btn_auto_aim.custom_minimum_size = Vector2(0.0, 36.0)
+	_btn_auto_aim.focus_mode = Control.FOCUS_NONE
+	_btn_auto_aim.pressed.connect(_on_toggle_auto_aim)
+	UI_THEME.style_button(_btn_auto_aim, UI_THEME.COL_PARCHMENT_CARD, UI_THEME.COL_GOLD, Color(0.84, 0.68, 0.24, 1.0), UI_THEME.COL_INK_DARK, 13)
+	svb.add_child(_btn_auto_aim)
+
+	_btn_reset_hints = Button.new()
+	_btn_reset_hints.text = "RESET TUTORIAL HINTS"
+	_btn_reset_hints.custom_minimum_size = Vector2(0.0, 36.0)
+	_btn_reset_hints.focus_mode = Control.FOCUS_NONE
+	_btn_reset_hints.pressed.connect(_on_reset_hints_pressed)
+	UI_THEME.style_button(_btn_reset_hints, UI_THEME.COL_SLATE_CARD, Color(0.24, 0.28, 0.38, 1.0), Color(0.14, 0.16, 0.24, 1.0), UI_THEME.COL_CYAN, 13, UI_THEME.COL_CYAN)
+	svb.add_child(_btn_reset_hints)
+
+	var back_btn := Button.new()
+	back_btn.text = "< BACK"
+	back_btn.custom_minimum_size = Vector2(0.0, 40.0)
+	back_btn.focus_mode = Control.FOCUS_NONE
+	back_btn.pressed.connect(_close_comfort_settings)
+	UI_THEME.style_button(back_btn, UI_THEME.COL_EMERALD, Color(0.28, 0.80, 0.56, 1.0), Color(0.14, 0.58, 0.38, 1.0), Color.WHITE, 14)
+	svb.add_child(back_btn)
+
+
+func _add_comfort_slider(parent: Control, label_text: String, min_v: float, max_v: float, step_v: float, on_change: Callable) -> Dictionary:
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	parent.add_child(vb)
+	var lbl := Label.new()
+	lbl.text = label_text
+	UI_THEME.style_label(lbl, 12, UI_THEME.COL_INK_DARK)
+	vb.add_child(lbl)
+	var sld := HSlider.new()
+	sld.min_value = min_v
+	sld.max_value = max_v
+	sld.step = step_v
+	sld.value_changed.connect(on_change)
+	vb.add_child(sld)
+	return {"slider": sld, "label": lbl}
+
+
+func _open_comfort_settings() -> void:
+	AudioManager.play_button_click()
+	_sync_comfort_controls()
+	if is_instance_valid(_main_vbox):
+		_main_vbox.visible = false
+	if is_instance_valid(_settings_scroll):
+		_settings_scroll.visible = true
+
+
+func _close_comfort_settings() -> void:
+	AudioManager.play_button_click()
+	if is_instance_valid(_settings_scroll):
+		_settings_scroll.visible = false
+	if is_instance_valid(_main_vbox):
+		_main_vbox.visible = true
+
+
+func _sync_comfort_controls() -> void:
+	var sv := get_node_or_null("/root/SaveManager")
+	var sc := float(sv.get("touch_scale")) if sv != null and sv.get("touch_scale") != null else 1.0
+	var op := float(sv.get("touch_opacity")) if sv != null and sv.get("touch_opacity") != null else 0.85
+	var shk := float(sv.get("screen_shake_scale")) if sv != null and sv.get("screen_shake_scale") != null else 1.0
+	var dmg_on := bool(sv.get("damage_numbers_enabled")) if sv != null and sv.get("damage_numbers_enabled") != null else true
+	var aim_on := bool(sv.get("auto_aim_enabled")) if sv != null and sv.get("auto_aim_enabled") != null else true
+
+	if is_instance_valid(_sld_touch_scale):
+		_sld_touch_scale.set_value_no_signal(sc)
+	if is_instance_valid(_lbl_touch_scale):
+		_lbl_touch_scale.text = "TOUCH SCALE: %d%%" % roundi(sc * 100.0)
+	if is_instance_valid(_sld_touch_opacity):
+		_sld_touch_opacity.set_value_no_signal(op)
+	if is_instance_valid(_lbl_touch_opacity):
+		_lbl_touch_opacity.text = "TOUCH OPACITY: %d%%" % roundi(op * 100.0)
+	if is_instance_valid(_sld_shake):
+		_sld_shake.set_value_no_signal(shk)
+	if is_instance_valid(_lbl_shake):
+		_lbl_shake.text = "SCREEN SHAKE: %d%%" % roundi(shk * 100.0)
+	if is_instance_valid(_btn_dmg_nums):
+		_btn_dmg_nums.text = "DAMAGE NUMBERS: ON" if dmg_on else "DAMAGE NUMBERS: OFF"
+	if is_instance_valid(_btn_auto_aim):
+		_btn_auto_aim.text = "AUTO-AIM LOCK: ON" if aim_on else "AUTO-AIM LOCK: OFF"
+	if is_instance_valid(_btn_reset_hints):
+		_btn_reset_hints.text = "RESET TUTORIAL HINTS"
+
+
+func _apply_touch_live() -> void:
+	var sv := get_node_or_null("/root/SaveManager")
+	if sv == null:
+		return
+	var sc := float(sv.get("touch_scale"))
+	var op := float(sv.get("touch_opacity"))
+	var js := get_tree().get_first_node_in_group("joystick")
+	if is_instance_valid(js) and js.has_method("apply_touch_settings"):
+		js.call("apply_touch_settings", sc, op)
+
+
+func _on_toggle_dmg_numbers() -> void:
+	AudioManager.play_button_click()
+	var sv := get_node_or_null("/root/SaveManager")
+	var next := not (bool(sv.get("damage_numbers_enabled")) if sv != null else true)
+	if sv != null and sv.has_method("set_damage_numbers_enabled"):
+		sv.call("set_damage_numbers_enabled", next)
+	_sync_comfort_controls()
+
+
+func _on_toggle_auto_aim() -> void:
+	AudioManager.play_button_click()
+	var sv := get_node_or_null("/root/SaveManager")
+	var next := not (bool(sv.get("auto_aim_enabled")) if sv != null else true)
+	if sv != null and sv.has_method("set_auto_aim_enabled"):
+		sv.call("set_auto_aim_enabled", next)
+	var player := get_tree().get_first_node_in_group("player")
+	if is_instance_valid(player):
+		player.set("aim_lock_enabled", next)
+	_sync_comfort_controls()
+
+
+func _on_reset_hints_pressed() -> void:
+	AudioManager.play_button_click()
+	var sv := get_node_or_null("/root/SaveManager")
+	if sv != null and sv.has_method("reset_hints"):
+		sv.call("reset_hints")
+	var scene := get_tree().current_scene
+	if is_instance_valid(scene) and scene.has_method("restart_onboarding_hints"):
+		scene.call("restart_onboarding_hints")
+	if is_instance_valid(_btn_reset_hints):
+		_btn_reset_hints.text = "HINTS RESET!"
 
 
 func _apply_ui_polish() -> void:
@@ -124,6 +344,16 @@ func _apply_ui_polish() -> void:
 			15,
 			UI_THEME.COL_INK_DARK
 		)
+	if is_instance_valid(_comfort_btn):
+		UI_THEME.style_button(
+			_comfort_btn,
+			UI_THEME.COL_CYAN,
+			Color(0.55, 0.96, 1.0, 1.0),
+			Color(0.24, 0.72, 0.85, 1.0),
+			UI_THEME.COL_INK_DARK,
+			13,
+			UI_THEME.COL_INK_DARK
+		)
 	if is_instance_valid(_haptics_button):
 		UI_THEME.style_button(
 			_haptics_button,
@@ -172,6 +402,10 @@ func open_menu(pause_tree: bool = true) -> void:
 	visible = true
 	if pause_tree:
 		get_tree().paused = true
+	if is_instance_valid(_settings_scroll):
+		_settings_scroll.visible = false
+	if is_instance_valid(_main_vbox):
+		_main_vbox.visible = true
 	var panel := get_node_or_null("Backdrop/Panel") as Control
 	if panel != null:
 		UI_THEME.pop_in(panel, 0.16)

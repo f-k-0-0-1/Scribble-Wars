@@ -327,15 +327,21 @@ func _return_to_patrol() -> void:
 		var local_position := original_path.to_local(global_position)
 		patrol_follower.progress = original_path.curve.get_closest_offset(local_position)
 
-		reparent(patrol_follower, false)
-		position = Vector2.ZERO
-		rotation = 0.0
-
 		var path_length := original_path.curve.get_baked_length()
 		patrol_direction = -1.0 if patrol_follower.progress >= path_length * 0.5 else 1.0
+		call_deferred("_reparent_to_patrol_deferred")
 
 	_play_animation(idle_animation)
 	returning_to_patrol = false
+
+
+func _reparent_to_patrol_deferred() -> void:
+	if is_dead or state != EnemyState.PATROL or not is_inside_tree():
+		return
+	if is_instance_valid(patrol_follower):
+		reparent(patrol_follower, false)
+		position = Vector2.ZERO
+		rotation = 0.0
 
 
 func _face_direction(direction: Vector2) -> void:
@@ -600,8 +606,6 @@ func take_damage(amount: int, attacker: Node2D = null) -> void:
 	_apply_knockback(attacker)
 	_play_damage_flash()
 	_on_enemy_damaged(final_damage, is_crit)
-
-	print("Spear enemy health: ", current_health, "/", max_health)
 
 	if current_health <= 0:
 		_die()

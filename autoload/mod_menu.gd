@@ -67,6 +67,12 @@ var camera_zoom: float = 1.0
 var _key_buffer: String = ""
 var _last_key_msec: int = 0
 var _was_paused_before_open: bool = false
+var _fps_accum: float = 0.0
+var _was_zero_cd: bool = false
+var _was_speed_overridden: bool = false
+var _was_zoom_overridden: bool = false
+var _last_ambient_applied: bool = true
+var _last_scene_id: int = 0
 
 # UI nodes
 var _backdrop: ColorRect = null
@@ -173,19 +179,28 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_fps_label):
 		_fps_label.visible = show_fps
 		if show_fps:
-			_fps_label.text = "FPS: %d  |  %.1fms" % [Engine.get_frames_per_second(), delta * 1000.0]
+			_fps_accum += delta
+			if _fps_accum >= 0.20:
+				_fps_accum = 0.0
+				_fps_label.text = "FPS: %d  |  %.1fms" % [Engine.get_frames_per_second(), delta * 1000.0]
 
 	if not _is_any_popup_visible():
 		var target_ts := get_target_time_scale()
 		# Preserve active hitstop slowdowns when time_scale is temporarily lowered
-		if Engine.time_scale >= target_ts - 0.01 or absf(Engine.time_scale - target_ts) > 0.05 and Engine.time_scale > 0.35:
+		if Engine.time_scale >= target_ts - 0.01 or (absf(Engine.time_scale - target_ts) > 0.05 and Engine.time_scale > 0.35):
 			Engine.time_scale = target_ts
 
 	var player := tree.get_first_node_in_group("player") as Node2D
 	if is_instance_valid(player) and player.get("is_dead") != true:
-		var base_spd_val: Variant = player.get("base_move_speed")
-		var base_spd: float = float(base_spd_val) if base_spd_val != null else 300.0
-		player.set("SPEED", base_spd * move_speed_mult)
+		if absf(move_speed_mult - 1.0) > 0.01:
+			_was_speed_overridden = true
+			var base_spd_val: Variant = player.get("base_move_speed")
+			var base_spd: float = float(base_spd_val) if base_spd_val != null else 300.0
+			player.set("SPEED", base_spd * move_speed_mult)
+		elif _was_speed_overridden:
+			_was_speed_overridden = false
+			var base_spd_val2: Variant = player.get("base_move_speed")
+			player.set("SPEED", float(base_spd_val2) if base_spd_val2 != null else 300.0)
 
 		if infinite_stamina:
 			var max_stam: Variant = player.get("max_stamina")
@@ -194,10 +209,12 @@ func _process(delta: float) -> void:
 				player.set("is_guard_broken", false)
 
 		if zero_cooldowns:
+			_was_zero_cd = true
 			player.set("_dash_cooldown_remaining", 0.0)
 			player.set("can_dash", true)
 			player.set("attack_cooldown", 0.05)
-		else:
+		elif _was_zero_cd:
+			_was_zero_cd = false
 			player.set("attack_cooldown", 0.22)
 
 		if no_knockback:
@@ -235,15 +252,26 @@ func _process(delta: float) -> void:
 		if pickup_magnet and not tree.paused:
 			_pull_pickups_to_player(tree, player, delta)
 
-		var cam := player.get("player_camera") as Camera2D
-		if is_instance_valid(cam):
-			cam.zoom = Vector2(camera_zoom, camera_zoom)
+		if absf(camera_zoom - 1.0) > 0.01:
+			_was_zoom_overridden = true
+			var cam := player.get("player_camera") as Camera2D
+			if is_instance_valid(cam):
+				cam.zoom = Vector2(camera_zoom, camera_zoom)
+		elif _was_zoom_overridden:
+			_was_zoom_overridden = false
+			var cam2 := player.get("player_camera") as Camera2D
+			if is_instance_valid(cam2):
+				cam2.zoom = Vector2.ONE
 
 	var scene := tree.current_scene
 	if is_instance_valid(scene):
-		var atmo := scene.get_node_or_null("AtmosphereController")
-		if is_instance_valid(atmo) and atmo.has_method("set_particles_enabled"):
-			atmo.call("set_particles_enabled", ambient_particles)
+		var sid := scene.get_instance_id()
+		if sid != _last_scene_id or ambient_particles != _last_ambient_applied:
+			_last_scene_id = sid
+			_last_ambient_applied = ambient_particles
+			var atmo := scene.get_node_or_null("AtmosphereController")
+			if is_instance_valid(atmo) and atmo.has_method("set_particles_enabled"):
+				atmo.call("set_particles_enabled", ambient_particles)
 
 
 func _apply_noclip_state() -> void:

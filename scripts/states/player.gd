@@ -265,6 +265,12 @@ func _ready() -> void:
 
 	_apply_hero_and_run_perks()
 	_rebuild_unlocked_weapon_loadout()
+	var sv_cfg := get_node_or_null("/root/SaveManager")
+	if sv_cfg != null:
+		if sv_cfg.get("auto_aim_enabled") != null:
+			aim_lock_enabled = bool(sv_cfg.get("auto_aim_enabled"))
+		if sv_cfg.get("haptics_enabled") != null:
+			hit_haptic_enabled = bool(sv_cfg.get("haptics_enabled"))
 
 	max_health = maxi(max_health, 1)
 	current_health = max_health
@@ -752,6 +758,9 @@ func swap_weapon() -> void:
 
 	var next_index := (current_weapon_index + 1) % weapon_loadout.size()
 	equip_weapon_index(next_index, true)
+	var sc := get_tree().current_scene if is_inside_tree() else null
+	if sc != null and sc.has_method("notify_hint_action"):
+		sc.call("notify_hint_action", "weapon_swap")
 	AudioManager.play_button_click()
 
 
@@ -792,7 +801,13 @@ func equip_weapon_index(index: int, show_popup: bool = true) -> void:
 
 
 func add_camera_shake(amount: float) -> void:
-	_camera_shake_strength = clampf(maxf(_camera_shake_strength, amount), 0.0, 24.0)
+	var shake_mult := 1.0
+	var sv := get_node_or_null("/root/SaveManager")
+	if sv != null and sv.get("screen_shake_scale") != null:
+		shake_mult = clampf(float(sv.get("screen_shake_scale")), 0.0, 1.0)
+	if shake_mult <= 0.001:
+		return
+	_camera_shake_strength = clampf(maxf(_camera_shake_strength, amount * shake_mult), 0.0, 24.0)
 
 
 func _update_camera_shake(delta: float) -> void:
@@ -1056,22 +1071,15 @@ func _acquire_aim_lock_target() -> Node2D:
 		if not enemy.has_method("take_damage"):
 			continue
 
-		var enemy_is_dead: bool = false
-
-		for property_info in enemy.get_property_list():
-			if StringName(property_info["name"]) == &"is_dead":
-				enemy_is_dead = bool(enemy.get("is_dead"))
-				break
-
-		if enemy_is_dead:
+		if enemy.get("is_dead") == true:
 			continue
 
-		var distance: float = global_position.distance_to(
+		var distance: float = global_position.distance_squared_to(
 			enemy.global_position
 		)
 
-		if distance <= nearest_distance:
-			nearest_distance = distance
+		if distance <= nearest_distance * nearest_distance:
+			nearest_distance = sqrt(distance)
 			nearest_enemy = enemy
 
 	return nearest_enemy
@@ -1513,11 +1521,6 @@ func take_damage(
 			18
 		)
 
-	print(
-		"Player took %d damage. Health: %d/%d"
-		% [amount, current_health, max_health]
-	)
-
 	_play_damage_flash()
 
 	if current_health <= 0:
@@ -1744,11 +1747,6 @@ func heal(amount: int) -> void:
 		)
 		COMBAT_VFX.spawn_hit_sparks(scene, global_position, Vector2.UP, Color(0.35, 0.95, 0.48, 1.0), 6, 0.34)
 
-	print(
-		"Player healed. Health: %d/%d"
-		% [current_health, max_health]
-	)
-
 
 # ==================================================
 # ANIMATION HELPERS
@@ -1931,6 +1929,9 @@ func use_heal_flask() -> bool:
 	if am != null and am.has_method("play_heal_chime"):
 		am.call("play_heal_chime")
 	flask_changed.emit(flask_charges, max_flask_charges, flask_heal_amount)
+	var scene_h := get_tree().current_scene if is_inside_tree() else null
+	if scene_h != null and scene_h.has_method("notify_hint_action"):
+		scene_h.call("notify_hint_action", "heal_flask")
 	return true
 
 
@@ -1955,6 +1956,8 @@ func grant_counter_empower(duration: float = 2.8) -> void:
 		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -34.0), "COUNTER READY!", Color(0.45, 0.95, 1.0, 1.0), 15)
 		if scene.has_method("register_style_parry"):
 			scene.call("register_style_parry")
+		if scene.has_method("notify_hint_action"):
+			scene.call("notify_hint_action", "parry_counter")
 
 
 func consume_counter_empower() -> bool:

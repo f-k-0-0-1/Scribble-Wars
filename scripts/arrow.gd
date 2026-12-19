@@ -27,11 +27,11 @@ func _ready() -> void:
 	body_entered.connect(_on_body_entered)
 	area_entered.connect(_on_area_entered)
 
-	# Destroy the arrow if it travels too long without hitting anything.
-	await get_tree().create_timer(lifetime).timeout
-
-	if is_inside_tree():
-		queue_free()
+	if lifetime > 0.0:
+		get_tree().create_timer(lifetime).timeout.connect(
+			_on_lifetime_timeout,
+			CONNECT_ONE_SHOT
+		)
 
 
 func launch(
@@ -150,4 +150,10 @@ func _on_body_entered(body: Node2D) -> void:
 			am.call("play_material_impact", "stone")
 		if scene != null:
 			COMBAT_VFX.spawn_hit_sparks(scene, global_position, -direction, Color(0.95, 0.85, 0.6, 0.85), 4, 0.18)
+		queue_free()
+
+
+func _on_lifetime_timeout() -> void:
+	if not has_hit and is_inside_tree():
+		has_hit = true
 		queue_free()

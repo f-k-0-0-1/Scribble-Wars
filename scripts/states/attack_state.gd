@@ -185,6 +185,9 @@ func _run_combo_sequence(run_id: int) -> void:
 			var lunge_val: Variant = player.right_hand_item.get("lunge_speed")
 			if _is_dash_attack and step == 1:
 				player.trigger_attack_lunge(maxf(float(lunge_val if lunge_val != null else 200.0) * 1.75, 340.0), 0.14)
+				var sc_hint: Node = player.get_tree().current_scene if player.is_inside_tree() else null
+				if sc_hint != null and sc_hint.has_method("notify_hint_action"):
+					sc_hint.call("notify_hint_action", "dash_attack")
 			elif lunge_val != null and float(lunge_val) > 0.0:
 				var mult := 1.25 if step >= 3 else 1.0
 				player.trigger_attack_lunge(float(lunge_val) * mult, 0.11)

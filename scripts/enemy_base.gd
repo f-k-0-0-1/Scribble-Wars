@@ -223,13 +223,17 @@ func _update_health_bar_transform() -> void:
 	if not is_instance_valid(_health_bar_anchor) or not is_instance_valid(_health_bar):
 		return
 	if is_dead or current_health >= max_health or current_health <= 0:
-		_health_bar_anchor.visible = false
+		if _health_bar_anchor.visible:
+			_health_bar_anchor.visible = false
 		return
-	_health_bar_anchor.visible = true
+	if not _health_bar_anchor.visible:
+		_health_bar_anchor.visible = true
 	_health_bar_anchor.global_position = global_position + Vector2(0.0, -34.0)
 	_health_bar_anchor.global_rotation = 0.0
-	_health_bar.max_value = max_health
-	_health_bar.value = current_health
+	if _health_bar.max_value != max_health:
+		_health_bar.max_value = max_health
+	if _health_bar.value != current_health:
+		_health_bar.value = current_health
 
 
 func _on_enemy_damaged(amount: int, is_crit: bool = false) -> void:
@@ -555,10 +559,7 @@ func _find_shield_owner(area: Area2D, stop_node: Node = null) -> Node2D:
 
 
 func _has_property(object: Object, property_name: StringName) -> bool:
-	for property_info in object.get_property_list():
-		if StringName(property_info["name"]) == property_name:
-			return true
-	return false
+	return property_name in object
 
 
 func _play_shield_block_sound(enabled: bool = true) -> void:

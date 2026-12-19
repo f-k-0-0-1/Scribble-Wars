@@ -156,6 +156,10 @@ func release_charge() -> bool:
 	if is_instance_valid(grip_pivot):
 		grip_pivot.position = Vector2.ZERO
 	_update_bowstring_points(0.0, 0.0)
+	if was_power and is_inside_tree():
+		var sc := get_tree().current_scene
+		if sc != null and sc.has_method("notify_hint_action"):
+			sc.call("notify_hint_action", "bow_charge")
 	return was_power
 
 

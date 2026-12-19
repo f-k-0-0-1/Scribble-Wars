@@ -8,6 +8,7 @@ var _map_texture: ImageTexture = null
 var _map_origin: Vector2 = Vector2.ZERO
 var _map_world_size: Vector2 = Vector2(1920.0, 1280.0)
 var _pulse: float = 0.0
+var _redraw_accum: float = 0.0
 
 
 func setup(dungeon_root: Node2D) -> void:
@@ -54,7 +55,10 @@ func _build_map_texture() -> void:
 
 func _process(delta: float) -> void:
 	_pulse += delta * 5.0
-	queue_redraw()
+	_redraw_accum += delta
+	if _redraw_accum >= 0.066:
+		_redraw_accum = 0.0
+		queue_redraw()
 
 
 func _world_to_minimap(world_pos: Vector2, map_rect: Rect2) -> Vector2:

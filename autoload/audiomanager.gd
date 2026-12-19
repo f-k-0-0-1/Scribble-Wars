@@ -64,6 +64,11 @@ var _stem_boss_blend: float = 0.0
 var _stem_heartbeat_blend: float = 0.0
 var _explicit_intensity: String = ""
 var _current_intensity: String = "explore"
+var _audio_sample_accum: float = 0.0
+var _target_combat_cached: float = 0.0
+var _target_boss_cached: float = 0.0
+var _target_hb_cached: float = 0.0
+var _last_mix_sig: Vector4 = Vector4(-1.0, -1.0, -1.0, -1.0)
 
 var footstep_timer: float = 0.0
 var left_foot_next: bool = true
@@ -228,67 +233,80 @@ func _process(delta: float) -> void:
 	_update_adaptive_audio(delta)
 
 
-func _update_adaptive_audio(delta: float) -> void:
+func _update_adaptive_audio(delta: float, force_sample: bool = false) -> void:
 	if not is_inside_tree():
 		return
 
-	var target_combat := 0.0
-	var target_boss := 0.0
-	var target_hb := 0.0
+	_audio_sample_accum += delta
+	if force_sample or _audio_sample_accum >= 0.10:
+		_audio_sample_accum = 0.0
+		var target_combat := 0.0
+		var target_boss := 0.0
+		var target_hb := 0.0
 
-	var p := get_tree().get_first_node_in_group("player") as Node2D
-	if is_instance_valid(p) and p.get("is_dead") != true:
-		var hp_cur := float(p.get("current_health")) if p.get("current_health") != null else 100.0
-		var hp_max := maxf(float(p.get("max_health")) if p.get("max_health") != null else 100.0, 1.0)
-		var hp_ratio := clampf(hp_cur / hp_max, 0.0, 1.0)
-		if hp_ratio <= 0.32:
-			target_hb = clampf(1.0 - (hp_ratio / 0.32), 0.25, 1.0)
+		var p := get_tree().get_first_node_in_group("player") as Node2D
+		if is_instance_valid(p) and p.get("is_dead") != true:
+			var hp_cur := float(p.get("current_health")) if p.get("current_health") != null else 100.0
+			var hp_max := maxf(float(p.get("max_health")) if p.get("max_health") != null else 100.0, 1.0)
+			var hp_ratio := clampf(hp_cur / hp_max, 0.0, 1.0)
+			if hp_ratio <= 0.32:
+				target_hb = clampf(1.0 - (hp_ratio / 0.32), 0.25, 1.0)
 
-		var aggro_count := 0
-		var total_enemies := 0
-		for e in get_tree().get_nodes_in_group("enemy"):
-			if not is_instance_valid(e) or e.get("is_dead") == true:
-				continue
-			total_enemies += 1
-			var st_val: Variant = e.get("state")
-			if st_val != null and int(st_val) > 0:
-				aggro_count += 1
-			elif e is Node2D and (e as Node2D).global_position.distance_to(p.global_position) <= 420.0:
-				aggro_count += 1
+			var aggro_count := 0
+			var total_enemies := 0
+			for e in get_tree().get_nodes_in_group("enemy"):
+				if not is_instance_valid(e) or e.get("is_dead") == true:
+					continue
+				total_enemies += 1
+				var st_val: Variant = e.get("state")
+				if st_val != null and int(st_val) > 0:
+					aggro_count += 1
+				elif e is Node2D and (e as Node2D).global_position.distance_squared_to(p.global_position) <= 176400.0:
+					aggro_count += 1
 
-		if aggro_count > 0:
+			if aggro_count > 0:
+				target_combat = 1.0
+			elif total_enemies > 0:
+				target_combat = 0.22
+
+		if _explicit_intensity == "boss":
 			target_combat = 1.0
-		elif total_enemies > 0:
-			target_combat = 0.22
+			target_boss = 1.0
+		elif _explicit_intensity == "combat":
+			target_combat = 1.0
+		elif _explicit_intensity == "explore":
+			target_combat = 0.0
+			target_boss = 0.0
 
-	if _explicit_intensity == "boss":
-		target_combat = 1.0
-		target_boss = 1.0
-	elif _explicit_intensity == "combat":
-		target_combat = 1.0
-	elif _explicit_intensity == "explore":
-		target_combat = 0.0
-		target_boss = 0.0
+		_target_combat_cached = target_combat
+		_target_boss_cached = target_boss
+		_target_hb_cached = target_hb
 
-	if target_boss > 0.5:
-		_current_intensity = "boss"
-	elif target_hb > 0.35:
-		_current_intensity = "low_hp"
-	elif target_combat > 0.5:
-		_current_intensity = "combat"
-	else:
-		_current_intensity = "explore"
+		if target_boss > 0.5:
+			_current_intensity = "boss"
+		elif target_hb > 0.35:
+			_current_intensity = "low_hp"
+		elif target_combat > 0.5:
+			_current_intensity = "combat"
+		else:
+			_current_intensity = "explore"
 
 	var blend_w := 1.0 - exp(-2.6 * delta)
-	_stem_combat_blend = lerp(_stem_combat_blend, target_combat, blend_w)
-	_stem_boss_blend = lerp(_stem_boss_blend, target_boss, blend_w)
-	_stem_heartbeat_blend = lerp(_stem_heartbeat_blend, target_hb, 1.0 - exp(-4.0 * delta))
+	_stem_combat_blend = lerp(_stem_combat_blend, _target_combat_cached, blend_w)
+	_stem_boss_blend = lerp(_stem_boss_blend, _target_boss_cached, blend_w)
+	_stem_heartbeat_blend = lerp(_stem_heartbeat_blend, _target_hb_cached, 1.0 - exp(-4.0 * delta))
 
 	_apply_stem_mix()
 
 
 func _apply_stem_mix() -> void:
 	var base_lin := clampf(_music_volume_linear, 0.0, 1.0)
+	var cur_sig := Vector4(base_lin, _stem_combat_blend, _stem_boss_blend, _stem_heartbeat_blend)
+	if (cur_sig - _last_mix_sig).length_squared() < 0.00001 and absf(_sfx_volume_linear) >= 0.0:
+		# Still apply on volume change cleanly
+		if is_equal_approx(cur_sig.x, _last_mix_sig.x) and is_equal_approx(cur_sig.y, _last_mix_sig.y) and is_equal_approx(cur_sig.z, _last_mix_sig.z) and is_equal_approx(cur_sig.w, _last_mix_sig.w):
+			return
+	_last_mix_sig = cur_sig
 	if is_instance_valid(music_player):
 		var duck := 1.0 - 0.22 * _stem_heartbeat_blend
 		music_player.volume_db = linear_to_db(maxf(base_lin * duck, 0.0001)) if base_lin > 0.001 else -80.0
@@ -307,7 +325,7 @@ func _apply_stem_mix() -> void:
 
 func set_music_intensity(mode: String) -> void:
 	_explicit_intensity = mode.to_lower()
-	_update_adaptive_audio(0.1)
+	_update_adaptive_audio(0.1, true)
 
 
 func get_music_intensity() -> String:

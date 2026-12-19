@@ -8,8 +8,14 @@ var save_path: String = DEFAULT_SAVE_PATH
 var music_volume: float = 0.35
 var sfx_volume: float = 0.60
 var haptics_enabled: bool = true
+var touch_scale: float = 1.0
+var touch_opacity: float = 0.85
+var screen_shake_scale: float = 1.0
+var damage_numbers_enabled: bool = true
+var auto_aim_enabled: bool = true
 var selected_hero: String = "vanguard"
 var selected_difficulty: String = "normal"
+var completed_hints: Array[String] = []
 
 var best_clear_seconds: float = 0.0
 var best_rank: String = ""
@@ -46,7 +52,19 @@ func load_data() -> void:
 	music_volume = clampf(float(cfg.get_value("settings", "music_volume", 0.35)), 0.0, 1.0)
 	sfx_volume = clampf(float(cfg.get_value("settings", "sfx_volume", 0.60)), 0.0, 1.0)
 	haptics_enabled = bool(cfg.get_value("settings", "haptics_enabled", true))
+	touch_scale = clampf(float(cfg.get_value("settings", "touch_scale", 1.0)), 0.70, 1.40)
+	touch_opacity = clampf(float(cfg.get_value("settings", "touch_opacity", 0.85)), 0.35, 1.0)
+	screen_shake_scale = clampf(float(cfg.get_value("settings", "screen_shake_scale", 1.0)), 0.0, 1.0)
+	damage_numbers_enabled = bool(cfg.get_value("settings", "damage_numbers_enabled", true))
+	auto_aim_enabled = bool(cfg.get_value("settings", "auto_aim_enabled", true))
 	selected_hero = String(cfg.get_value("settings", "selected_hero", "vanguard"))
+	var saved_hints: Variant = cfg.get_value("onboarding", "completed_hints", [])
+	completed_hints.clear()
+	if saved_hints is Array:
+		for h in saved_hints:
+			var hs := String(h)
+			if not hs.is_empty() and not completed_hints.has(hs):
+				completed_hints.append(hs)
 	selected_difficulty = String(cfg.get_value("settings", "selected_difficulty", "normal")).to_lower()
 	if not ["normal", "hard", "nightmare"].has(selected_difficulty):
 		selected_difficulty = "normal"
@@ -97,7 +115,13 @@ func save_data() -> void:
 	cfg.set_value("settings", "music_volume", music_volume)
 	cfg.set_value("settings", "sfx_volume", sfx_volume)
 	cfg.set_value("settings", "haptics_enabled", haptics_enabled)
+	cfg.set_value("settings", "touch_scale", touch_scale)
+	cfg.set_value("settings", "touch_opacity", touch_opacity)
+	cfg.set_value("settings", "screen_shake_scale", screen_shake_scale)
+	cfg.set_value("settings", "damage_numbers_enabled", damage_numbers_enabled)
+	cfg.set_value("settings", "auto_aim_enabled", auto_aim_enabled)
 	cfg.set_value("settings", "selected_hero", selected_hero)
+	cfg.set_value("onboarding", "completed_hints", completed_hints)
 	cfg.set_value("settings", "selected_difficulty", selected_difficulty)
 
 	cfg.set_value("records", "best_clear_seconds", best_clear_seconds)
@@ -129,6 +153,47 @@ func set_sfx_volume(value: float) -> void:
 
 func set_haptics_enabled(enabled: bool) -> void:
 	haptics_enabled = enabled
+	save_data()
+
+
+func set_touch_scale(value: float) -> void:
+	touch_scale = clampf(value, 0.70, 1.40)
+	save_data()
+
+
+func set_touch_opacity(value: float) -> void:
+	touch_opacity = clampf(value, 0.35, 1.0)
+	save_data()
+
+
+func set_screen_shake_scale(value: float) -> void:
+	screen_shake_scale = clampf(value, 0.0, 1.0)
+	save_data()
+
+
+func set_damage_numbers_enabled(enabled: bool) -> void:
+	damage_numbers_enabled = enabled
+	save_data()
+
+
+func set_auto_aim_enabled(enabled: bool) -> void:
+	auto_aim_enabled = enabled
+	save_data()
+
+
+func is_hint_completed(hint_id: String) -> bool:
+	return completed_hints.has(hint_id)
+
+
+func mark_hint_completed(hint_id: String) -> void:
+	if hint_id.is_empty() or completed_hints.has(hint_id):
+		return
+	completed_hints.append(hint_id)
+	save_data()
+
+
+func reset_hints() -> void:
+	completed_hints.clear()
 	save_data()
 
 

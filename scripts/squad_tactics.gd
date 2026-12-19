@@ -104,6 +104,7 @@ static func compute_flank_and_separation(
 
 	# Keep breathing room from other nearby enemies so squads spread out naturally
 	var sep := Vector2.ZERO
+	var sep_sq := separation_radius * separation_radius
 	for ally in enemy.get_tree().get_nodes_in_group("enemy"):
 		if not ally is Node2D or ally == enemy:
 			continue
@@ -111,8 +112,9 @@ static func compute_flank_and_separation(
 		if a.is_queued_for_deletion() or a.get("is_dead") == true:
 			continue
 		var away := enemy.global_position - a.global_position
-		var ad := away.length()
-		if ad > 0.001 and ad < separation_radius:
+		var dist_sq := away.length_squared()
+		if dist_sq > 0.001 and dist_sq < sep_sq:
+			var ad := sqrt(dist_sq)
 			sep += (away / ad) * ((separation_radius - ad) / separation_radius) * orbit_speed * 1.15
 
 	return (flank_vel + sep).limit_length(orbit_speed * 1.35)

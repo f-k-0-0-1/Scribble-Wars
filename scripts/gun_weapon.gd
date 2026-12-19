@@ -98,6 +98,8 @@ func _finish_reload(was_active_reload: bool) -> void:
 		var wielder := _get_wielder()
 		if scene != null and is_instance_valid(wielder):
 			FLOATING_DAMAGE.spawn(scene, wielder.global_position + Vector2(0, -28), "FAST RELOAD!", Color(1.0, 0.88, 0.28, 1.0), 16)
+			if scene.has_method("notify_hint_action"):
+				scene.call("notify_hint_action", "active_reload")
 	else:
 		var am := get_node_or_null("/root/AudioManager")
 		if am != null and am.has_method("play_button_click"):

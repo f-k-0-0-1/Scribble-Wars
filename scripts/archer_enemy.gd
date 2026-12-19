@@ -356,8 +356,6 @@ func take_damage(amount: int, attacker: Node2D = null) -> void:
 		player_in_range = true
 		_aggro_alert_timer = 4.5
 
-	print("Archer health: ", current_health, "/", max_health)
-
 	if current_health <= 0:
 		_die()
 
@@ -387,5 +385,4 @@ func _die() -> void:
 	if is_instance_valid(detection_range):
 		detection_range.set_deferred("monitoring", false)
 
-	print("Archer defeated.")
 	queue_free()

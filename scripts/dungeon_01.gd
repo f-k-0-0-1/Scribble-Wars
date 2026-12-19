@@ -24,6 +24,7 @@ const PERK_DRAFT_SCRIPT := preload("res://scripts/perk_draft_overlay.gd")
 const PERK_CATALOG := preload("res://scripts/perk_catalog.gd")
 const HERO_CATALOG := preload("res://scripts/hero_catalog.gd")
 const BOSS_WARLORD_SCRIPT := preload("res://scripts/boss_warlord.gd")
+const ONBOARDING_HINTS_SCRIPT := preload("res://scripts/onboarding_hints.gd")
 
 @export_group("Level Progression")
 @export var endless_arena_mode: bool = false
@@ -69,6 +70,7 @@ var _boss_hp_bar: ProgressBar = null
 var _boss_hp_val_lbl: Label = null
 var _boss_stagger_bar: ProgressBar = null
 var _endless_overlay: CanvasLayer = null
+var _onboarding_hints: Node = null
 
 var _offline_mode: bool = true
 var _current_wave: int = 1
@@ -83,6 +85,7 @@ var _last_run_victory: bool = false
 var _wave_transition_active: bool = false
 var _exit_unlocked: bool = false
 var _active_exit: Area2D = null
+var _exit_hud_accum: float = 0.0
 
 var _carryover_enemies_defeated: int = 0
 var _carryover_damage_taken: int = 0
@@ -275,9 +278,14 @@ func _process(delta: float) -> void:
 			_kill_streak_timer = maxf(_kill_streak_timer - delta, 0.0)
 			if _kill_streak_timer <= 0.0:
 				_kill_streak = 0
-			_refresh_style_hud()
+				_refresh_style_hud()
+			elif is_instance_valid(_style_decay_bar):
+				_style_decay_bar.value = _kill_streak_timer
 		if _exit_unlocked and is_instance_valid(_active_exit):
-			_update_exit_direction_hud()
+			_exit_hud_accum += delta
+			if _exit_hud_accum >= 0.15:
+				_exit_hud_accum = 0.0
+				_update_exit_direction_hud()
 		_update_damage_vignette(delta)
 
 
@@ -455,6 +463,7 @@ func _setup_combat_hud() -> void:
 
 	_setup_style_combo_hud()
 	_setup_boss_hud()
+	_setup_onboarding_hints()
 
 	_flask_button = Button.new()
 	_flask_button.name = "HealFlaskButton"
@@ -471,6 +480,26 @@ func _setup_combat_hud() -> void:
 			p.call("use_heal_flask")
 	)
 	hud_layer.add_child(_flask_button)
+
+
+func _setup_onboarding_hints() -> void:
+	if not is_instance_valid(hud_layer):
+		return
+	_onboarding_hints = ONBOARDING_HINTS_SCRIPT.new()
+	_onboarding_hints.name = "OnboardingHints"
+	add_child(_onboarding_hints)
+	var enable_hints := _offline_mode and level_number == 1 and not endless_arena_mode
+	_onboarding_hints.call("setup", hud_layer, enable_hints)
+
+
+func notify_hint_action(hint_id: String) -> void:
+	if is_instance_valid(_onboarding_hints) and _onboarding_hints.has_method("notify_action"):
+		_onboarding_hints.call("notify_action", hint_id)
+
+
+func restart_onboarding_hints() -> void:
+	if is_instance_valid(_onboarding_hints) and _onboarding_hints.has_method("restart_hints"):
+		_onboarding_hints.call("restart_hints")
 
 
 func _get_fortune_multiplier() -> float:
@@ -860,6 +889,12 @@ func _on_boss_health_changed(cur_hp: int, max_hp: int, stagger_ratio: float, pha
 
 
 func _on_boss_summon_requested(boss_pos: Vector2) -> void:
+	call_deferred("_spawn_boss_summons_deferred", boss_pos)
+
+
+func _spawn_boss_summons_deferred(boss_pos: Vector2) -> void:
+	if not is_inside_tree() or _run_finished:
+		return
 	var container := get_node_or_null("NPC")
 	if container == null:
 		container = self
@@ -1083,6 +1118,10 @@ func _on_health_changed(current_health: int, max_health: int) -> void:
 func _update_damage_vignette(delta: float) -> void:
 	if not is_instance_valid(_damage_vignette):
 		return
+	if _vignette_flash <= 0.0 and (_low_hp_ratio > 0.35 or _low_hp_ratio <= 0.0):
+		if _damage_vignette.modulate.a > 0.0:
+			_damage_vignette.modulate.a = 0.0
+		return
 	_vignette_flash = maxf(_vignette_flash - delta * 2.8, 0.0)
 	var low_hp_pulse := 0.0
 	if _low_hp_ratio <= 0.35 and _low_hp_ratio > 0.0:
@@ -1249,7 +1288,6 @@ func _handle_wave_cleared() -> void:
 			await draft.perk_selected
 			if not is_inside_tree() or _run_finished:
 				return
-			var perk_list := SceneManager.get_run_perks()
 			if is_instance_valid(p_e) and p_e.has_method("_apply_hero_and_run_perks"):
 				p_e.call("_apply_hero_and_run_perks")
 			_refresh_hero_perks_hud()

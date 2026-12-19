@@ -5,6 +5,15 @@ extends Node2D
 const POPUP_FONT: Font = preload("res://fonts/EightBitDragon-anqx.ttf")
 
 
+static func _is_numeric_damage_text(text: String) -> bool:
+	var s := text.strip_edges()
+	if s.ends_with("!"):
+		s = s.substr(0, s.length() - 1)
+	if s.begins_with("-"):
+		s = s.substr(1)
+	return not s.is_empty() and s.is_valid_int()
+
+
 static func spawn(
 	parent: Node,
 	world_position: Vector2,
@@ -14,6 +23,10 @@ static func spawn(
 ) -> void:
 	if not is_instance_valid(parent):
 		return
+	if _is_numeric_damage_text(text) and parent.is_inside_tree():
+		var sv := parent.get_tree().root.get_node_or_null("SaveManager")
+		if sv != null and sv.get("damage_numbers_enabled") == false:
+			return
 
 	var popup := Node2D.new()
 	popup.global_position = world_position + Vector2(randf_range(-10.0, 10.0), -18.0)

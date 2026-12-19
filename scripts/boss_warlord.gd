@@ -44,6 +44,9 @@ var _rush_dir: Vector2 = Vector2.RIGHT
 var _rush_hit_player: bool = false
 var _meteor_targets: Array[Vector2] = []
 var _meteor_visuals: Array[Polygon2D] = []
+var _steer_query: PhysicsRayQueryParameters2D = null
+var _cached_steer_dir: Vector2 = Vector2.RIGHT
+var _steer_refresh_msec: int = 0
 
 var _body_pivot: Node2D = null
 var _weapon_pivot: Node2D = null
@@ -277,30 +280,43 @@ func _compute_steered_dir(desired_dir: Vector2) -> Vector2:
 	var dir := desired_dir.normalized() if desired_dir.length_squared() > 0.001 else Vector2.RIGHT
 	if not is_inside_tree():
 		return dir
+	var now_msec := Time.get_ticks_msec()
+	if now_msec - _steer_refresh_msec < 80 and _cached_steer_dir.length_squared() > 0.5:
+		return _cached_steer_dir
+	_steer_refresh_msec = now_msec
+
 	var space := get_world_2d().direct_space_state
 	if space == null:
+		_cached_steer_dir = dir
 		return dir
 
-	var probe_angles := [0.0, 0.55, -0.55, 1.15, -1.15, 1.65, -1.65]
-	var probe_dist := 78.0
-	var excluded := [get_rid()]
+	if _steer_query == null:
+		_steer_query = PhysicsRayQueryParameters2D.new()
+		_steer_query.collision_mask = 1
+	var excluded: Array[RID] = [get_rid()]
 	var player := _find_living_player()
 	if is_instance_valid(player) and player is CollisionObject2D:
 		excluded.append((player as CollisionObject2D).get_rid())
+	_steer_query.exclude = excluded
+	_steer_query.from = global_position
 
+	var probe_angles: Array[float] = [0.0, 0.55, -0.55, 1.15, -1.15, 1.65, -1.65]
+	var probe_dist := 78.0
 	var best_dir := dir
 	var best_score := -999.0
-	for a in probe_angles:
-		var cand := dir.rotated(float(a))
-		var q := PhysicsRayQueryParameters2D.create(global_position, global_position + cand * probe_dist, 1, excluded)
-		var hit := space.intersect_ray(q)
+	for a: float in probe_angles:
+		var cand := dir.rotated(a)
+		_steer_query.to = global_position + cand * probe_dist
+		var hit := space.intersect_ray(_steer_query)
 		if hit.is_empty():
-			var align := cand.dot(dir)
-			if float(a) == 0.0:
+			if a == 0.0:
+				_cached_steer_dir = dir
 				return dir
+			var align := cand.dot(dir)
 			if align > best_score:
 				best_score = align
 				best_dir = cand
+	_cached_steer_dir = best_dir
 	return best_dir
 
 
@@ -501,7 +517,7 @@ func _fire_radial_volley(count: int, base_dir: Vector2) -> void:
 			b.set("damage", maxi(roundi(float(attack_damage) * 0.65), 10))
 			b.set("speed", 340.0)
 			b.set("shooter", self)
-			scene.add_child(b)
+			scene.call_deferred("add_child", b)
 
 
 func _enter_recover(duration: float) -> void:
@@ -593,8 +609,8 @@ func _trigger_phase_2() -> void:
 	if scene != null:
 		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -48.0), "PHASE II: INK OVERDRIVE!", Color(1.0, 0.28, 0.22, 1.0), 20)
 		COMBAT_VFX.spawn_explosion_blast(scene, global_position, 160.0, Color(1.0, 0.25, 0.25, 0.9))
-	_fire_radial_volley(6, Vector2.RIGHT)
-	emit_signal("boss_summon_requested", global_position)
+	call_deferred("_fire_radial_volley", 6, Vector2.RIGHT)
+	call_deferred("emit_signal", "boss_summon_requested", global_position)
 
 
 func _die() -> void:

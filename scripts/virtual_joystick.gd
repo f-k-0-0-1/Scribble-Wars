@@ -28,6 +28,8 @@ var joystick_dir: Vector2 = Vector2.ZERO
 var _attack_tint: Color = Color.WHITE
 var _attack_ready: bool = true
 var _attack_btn_tween: Tween = null
+var _user_touch_scale: float = 1.0
+var _user_touch_opacity: float = 0.85
 
 
 func _ready() -> void:
@@ -47,6 +49,30 @@ func _ready() -> void:
 		dash_button.pressed.connect(_on_dash_pressed)
 	if is_instance_valid(swap_button):
 		swap_button.pressed.connect(_on_swap_pressed)
+
+	var sv := get_node_or_null("/root/SaveManager")
+	if sv != null:
+		var sc := float(sv.get("touch_scale")) if sv.get("touch_scale") != null else 1.0
+		var op := float(sv.get("touch_opacity")) if sv.get("touch_opacity") != null else 0.85
+		apply_touch_settings(sc, op)
+
+
+func apply_touch_settings(scale_val: float, opacity_val: float) -> void:
+	_user_touch_scale = clampf(scale_val, 0.70, 1.40)
+	_user_touch_opacity = clampf(opacity_val, 0.35, 1.0)
+	var s_vec := Vector2(_user_touch_scale, _user_touch_scale)
+	for btn in [sword_button, shield_button, dash_button, swap_button]:
+		if is_instance_valid(btn):
+			btn.pivot_offset = btn.size * 0.5
+			btn.scale = s_vec
+			if btn != sword_button:
+				btn.modulate.a = _user_touch_opacity
+	_apply_attack_button_modulate()
+	if is_instance_valid(base):
+		base.pivot_offset = base.size * 0.5
+		base.scale = s_vec
+	if is_instance_valid(left_touch_zone):
+		left_touch_zone.modulate.a = clampf(_user_touch_opacity * 0.72, 0.2, 1.0)
 
 
 func _input(event: InputEvent) -> void:
@@ -129,7 +155,9 @@ func _on_sword_up() -> void:
 
 func set_attack_badge_text(badge_text: String) -> void:
 	if is_instance_valid(action_label) and not badge_text.is_empty():
-		action_label.text = badge_text.to_upper()
+		var upper := badge_text.to_upper()
+		if action_label.text != upper:
+			action_label.text = upper
 
 
 func _on_shield_pressed() -> void:
@@ -193,7 +221,7 @@ func _apply_attack_button_modulate() -> void:
 	if not is_instance_valid(sword_button):
 		return
 	var col := _attack_tint
-	col.a = 1.0 if _attack_ready else 0.58
+	col.a = (1.0 if _attack_ready else 0.58) * _user_touch_opacity
 	sword_button.modulate = col
 
 
@@ -203,6 +231,7 @@ func _punch_attack_button(start_scale: Vector2) -> void:
 	if _attack_btn_tween != null and _attack_btn_tween.is_valid():
 		_attack_btn_tween.kill()
 	sword_button.pivot_offset = sword_button.size * 0.5
-	sword_button.scale = start_scale
+	var base_s := Vector2(_user_touch_scale, _user_touch_scale)
+	sword_button.scale = start_scale * _user_touch_scale
 	_attack_btn_tween = sword_button.create_tween()
-	_attack_btn_tween.tween_property(sword_button, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_attack_btn_tween.tween_property(sword_button, "scale", base_s, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
