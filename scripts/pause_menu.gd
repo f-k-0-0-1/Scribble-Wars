@@ -24,6 +24,8 @@ var _sld_shake: HSlider = null
 var _lbl_shake: Label = null
 var _btn_dmg_nums: Button = null
 var _btn_auto_aim: Button = null
+var _btn_comfort_haptics: Button = null
+var _btn_haptic_intensity: Button = null
 var _btn_reset_hints: Button = null
 
 
@@ -170,6 +172,22 @@ func _build_comfort_settings_view(panel: Control) -> void:
 	UI_THEME.style_button(_btn_auto_aim, UI_THEME.COL_PARCHMENT_CARD, UI_THEME.COL_GOLD, Color(0.84, 0.68, 0.24, 1.0), UI_THEME.COL_INK_DARK, 13)
 	svb.add_child(_btn_auto_aim)
 
+	_btn_comfort_haptics = Button.new()
+	_btn_comfort_haptics.name = "ComfortHapticsButton"
+	_btn_comfort_haptics.custom_minimum_size = Vector2(0.0, 36.0)
+	_btn_comfort_haptics.focus_mode = Control.FOCUS_NONE
+	_btn_comfort_haptics.pressed.connect(_on_haptics_toggled)
+	UI_THEME.style_button(_btn_comfort_haptics, UI_THEME.COL_PARCHMENT_CARD, UI_THEME.COL_GOLD, Color(0.84, 0.68, 0.24, 1.0), UI_THEME.COL_INK_DARK, 13)
+	svb.add_child(_btn_comfort_haptics)
+
+	_btn_haptic_intensity = Button.new()
+	_btn_haptic_intensity.name = "HapticIntensityButton"
+	_btn_haptic_intensity.custom_minimum_size = Vector2(0.0, 36.0)
+	_btn_haptic_intensity.focus_mode = Control.FOCUS_NONE
+	_btn_haptic_intensity.pressed.connect(_on_cycle_haptic_intensity)
+	UI_THEME.style_button(_btn_haptic_intensity, UI_THEME.COL_PARCHMENT_CARD, UI_THEME.COL_GOLD, Color(0.84, 0.68, 0.24, 1.0), UI_THEME.COL_INK_DARK, 13)
+	svb.add_child(_btn_haptic_intensity)
+
 	_btn_reset_hints = Button.new()
 	_btn_reset_hints.text = "RESET TUTORIAL HINTS"
 	_btn_reset_hints.custom_minimum_size = Vector2(0.0, 36.0)
@@ -281,6 +299,14 @@ func _sync_comfort_controls() -> void:
 		_btn_dmg_nums.text = "DAMAGE NUMBERS: ON" if dmg_on else "DAMAGE NUMBERS: OFF"
 	if is_instance_valid(_btn_auto_aim):
 		_btn_auto_aim.text = "AUTO-AIM LOCK: ON" if aim_on else "AUTO-AIM LOCK: OFF"
+	var hap_on := bool(sv.get("haptics_enabled")) if sv != null and sv.get("haptics_enabled") != null else true
+	if is_instance_valid(_btn_comfort_haptics):
+		_btn_comfort_haptics.text = "HAPTIC FEEDBACK: ON" if hap_on else "HAPTIC FEEDBACK: OFF"
+	var hap_int := float(sv.get("haptics_intensity")) if sv != null and sv.get("haptics_intensity") != null else 0.8
+	if is_instance_valid(_btn_haptic_intensity):
+		var tier_txt := "HIGH" if hap_int >= 0.92 else ("LOW" if hap_int <= 0.62 else "MEDIUM")
+		_btn_haptic_intensity.text = "HAPTIC INTENSITY: %s" % tier_txt
+		_btn_haptic_intensity.disabled = not hap_on
 	if is_instance_valid(_btn_reset_hints):
 		_btn_reset_hints.text = "RESET TUTORIAL HINTS"
 
@@ -314,6 +340,23 @@ func _on_toggle_auto_aim() -> void:
 	var player := get_tree().get_first_node_in_group("player")
 	if is_instance_valid(player):
 		player.set("aim_lock_enabled", next)
+	_sync_comfort_controls()
+
+
+func _on_cycle_haptic_intensity() -> void:
+	var sv := get_node_or_null("/root/SaveManager")
+	var cur := float(sv.get("haptics_intensity")) if sv != null and sv.get("haptics_intensity") != null else 0.8
+	var next := 0.8
+	if cur <= 0.62:
+		next = 0.8
+	elif cur < 0.92:
+		next = 1.0
+	else:
+		next = 0.5
+	if sv != null and sv.has_method("set_haptics_intensity"):
+		sv.call("set_haptics_intensity", next)
+	AudioManager.play_ui_sfx("ui_click")
+	AudioManager.play_haptic(26, true)
 	_sync_comfort_controls()
 
 
@@ -414,7 +457,6 @@ func _apply_ui_polish() -> void:
 
 
 func _on_haptics_toggled() -> void:
-	AudioManager.play_button_click()
 	var sv := get_node_or_null("/root/SaveManager")
 	var current := bool(sv.get("haptics_enabled")) if sv != null else true
 	var next_val := not current
@@ -423,7 +465,11 @@ func _on_haptics_toggled() -> void:
 	var player := get_tree().get_first_node_in_group("player")
 	if is_instance_valid(player):
 		player.set("hit_haptic_enabled", next_val)
+	AudioManager.play_ui_sfx("ui_toggle_on" if next_val else "ui_toggle_off")
+	if next_val:
+		AudioManager.play_haptic(26, true)
 	_refresh_haptics_label()
+	_sync_comfort_controls()
 
 
 func _refresh_haptics_label() -> void:

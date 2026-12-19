@@ -123,10 +123,12 @@ func take_damage(amount: int, attacker: Node2D = null) -> void:
 		if scene != null:
 			COMBAT_VFX.spawn_hit_sparks(scene, global_position + facing_direction * 24.0, facing_direction, Color("#2D6CDF"), 7, 0.35)
 			FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0, -32), "SHIELDED!", Color("#2D6CDF"), 13)
-		var am := get_node_or_null("/root/AudioManager")
-		if am != null and am.has_method("play_material_impact"):
-			am.call("play_material_impact", "armor", false)
+		AudioManager.play_sfx("shieldbearer_deflect")
+		AudioManager.play_haptic(22)
 		return
+	elif is_frontal and amount >= 45:
+		AudioManager.play_sfx("axe_guard_break")
+		AudioManager.play_haptic_pattern([45, 35, 70])
 
 	var dmg_info := compute_incoming_damage(amount, attacker)
 	var final_damage := int(dmg_info["damage"])

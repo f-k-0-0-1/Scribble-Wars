@@ -193,8 +193,9 @@ func _spawn_collectable_at(pos: Vector2, kind_idx: int = -1) -> void:
 		return
 	var item := sc.instantiate() as Node2D
 	if item != null:
-		add_child(item)
-		item.global_position = _resolve_walkable_spawn(pos, 0.0, 24.0)
+		var spawn_pos := _resolve_walkable_spawn(pos, 0.0, 24.0)
+		call_deferred("add_child", item)
+		item.set_deferred("global_position", spawn_pos)
 
 
 func _setup_colosseum_props() -> void:

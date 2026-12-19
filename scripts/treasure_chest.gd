@@ -91,9 +91,8 @@ func open_chest(opener: Node2D = null) -> void:
 		_sprite.scale = Vector2(0.68, 0.44)
 		tw.tween_property(_sprite, "scale", Vector2(0.55, 0.55), 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null and am.has_method("play_wave_fanfare"):
-		am.call("play_wave_fanfare")
+	AudioManager.play_sfx("chest_open")
+	AudioManager.play_haptic(30)
 
 	var scene := get_tree().current_scene if is_inside_tree() else null
 	if scene != null:
@@ -149,6 +148,8 @@ func _awaken_mimic(opener: Node2D, was_attacked_first: bool) -> void:
 		return
 	FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -32.0), "CHEST MIMIC!", Color("#D9383A"), 18)
 	COMBAT_VFX.spawn_hit_sparks(scene, global_position, Vector2.UP, Color("#D9383A"), 14, 0.7)
+	AudioManager.play_sfx("mimic_ambush")
+	AudioManager.play_haptic(50)
 	var mimic_scn := load("res://scenes/DualAxeEnemy.tscn") as PackedScene
 	if mimic_scn != null:
 		var mimic := mimic_scn.instantiate() as Node2D

@@ -359,6 +359,7 @@ func _end_stagger() -> void:
 
 
 func show_telegraph_glint(color: Color = Color("#D9383A"), text: String = "!") -> void:
+	AudioManager.play_sfx("enemy_telegraph_ping")
 	var scene := get_tree().current_scene if is_inside_tree() else null
 	if scene != null:
 		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -32.0), text, color, 20)

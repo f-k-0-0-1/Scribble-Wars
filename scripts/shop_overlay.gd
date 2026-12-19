@@ -212,7 +212,8 @@ func _build_ui() -> void:
 
 
 func _switch_tab(tab_idx: int) -> void:
-	AudioManager.play_button_click()
+	AudioManager.play_ui_sfx("ui_page_turn")
+	AudioManager.play_haptic(10)
 	if is_instance_valid(_tabs):
 		_tabs.current_tab = clampi(tab_idx, 0, maxi(_tabs.get_tab_count() - 1, 0))
 	for sc: ScrollContainer in [_weapons_scroll, _stats_scroll, _market_scroll]:
@@ -411,7 +412,7 @@ func open_shop() -> void:
 
 
 func close_shop() -> void:
-	AudioManager.play_button_click()
+	AudioManager.play_ui_sfx("ui_close")
 	visible = false
 	shop_closed.emit()
 
@@ -773,9 +774,5 @@ func _show_feedback(msg: String, col: Color) -> void:
 
 
 func _play_purchase_sfx() -> void:
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null:
-		if am.has_method("play_heal_chime"):
-			am.call("play_heal_chime")
-		elif am.has_method("play_button_click"):
-			am.call("play_button_click")
+	AudioManager.play_ui_sfx("ui_purchase")
+	AudioManager.play_haptic_pattern([15, 25, 30])

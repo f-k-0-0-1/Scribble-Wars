@@ -17,8 +17,8 @@ var _bob_phase: float = 0.0
 func _ready() -> void:
 	add_to_group("collectables")
 	_bob_phase = randf() * TAU
-	monitoring = true
-	monitorable = false
+	set_deferred("monitoring", true)
+	set_deferred("monitorable", false)
 	if not body_entered.is_connected(_on_body_entered):
 		body_entered.connect(_on_body_entered)
 

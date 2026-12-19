@@ -776,7 +776,8 @@ func swap_weapon() -> void:
 	var sc := get_tree().current_scene if is_inside_tree() else null
 	if sc != null and sc.has_method("notify_hint_action"):
 		sc.call("notify_hint_action", "weapon_swap")
-	AudioManager.play_button_click()
+	AudioManager.play_sfx("weapon_swap")
+	AudioManager.play_haptic(12)
 
 
 func equip_weapon_index(index: int, show_popup: bool = true) -> void:
@@ -1596,11 +1597,9 @@ func _apply_knockback(attacker: Node2D = null) -> void:
 # ==================================================
 
 func _trigger_hit_haptic() -> void:
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null and am.has_method("play_player_hurt"):
-		am.call("play_player_hurt")
+	AudioManager.play_sfx("player_hurt")
 	if hit_haptic_enabled:
-		Input.vibrate_handheld(hit_haptic_duration_ms, hit_haptic_amplitude)
+		AudioManager.play_haptic(hit_haptic_duration_ms)
 
 
 func _play_damage_flash() -> void:
@@ -1965,9 +1964,8 @@ func use_heal_flask() -> bool:
 	else:
 		flask_charges = maxi(flask_charges, max_flask_charges)
 	heal(flask_heal_amount)
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null and am.has_method("play_heal_chime"):
-		am.call("play_heal_chime")
+	AudioManager.play_sfx("heal_flask")
+	AudioManager.play_haptic_pattern([20, 40, 25])
 	flask_changed.emit(flask_charges, max_flask_charges, flask_heal_amount)
 	var scene_h := get_tree().current_scene if is_inside_tree() else null
 	if scene_h != null and scene_h.has_method("notify_hint_action"):
@@ -2076,9 +2074,8 @@ func trigger_ink_burst() -> bool:
 
 	add_camera_shake(14.0)
 	trigger_camera_zoom_pulse(1.07, 0.25)
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null and am.has_method("play_explosion_blast"):
-		am.call("play_explosion_blast", global_position)
+	AudioManager.play_sfx("ink_burst")
+	AudioManager.play_haptic(60)
 	return true
 
 

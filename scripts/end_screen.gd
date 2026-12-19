@@ -173,9 +173,8 @@ func show_result(victory: bool, stats: Dictionary) -> void:
 		stamp_tw.tween_property(_rank_panel, "modulate:a", 1.0, 0.06)
 		stamp_tw.parallel().tween_property(_rank_panel, "scale", Vector2(0.95, 0.95), 0.14).set_trans(Tween.TRANS_QUINT).set_ease(Tween.EASE_IN)
 		stamp_tw.tween_callback(func() -> void:
-			var am := get_node_or_null("/root/AudioManager")
-			if am != null and am.has_method("play_parry_chime"):
-				am.call("play_parry_chime")
+			AudioManager.play_ui_sfx("victory_fanfare")
+			AudioManager.play_haptic_pattern([35, 35, 65])
 		)
 		stamp_tw.tween_property(_rank_panel, "scale", Vector2.ONE, 0.09).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	retry_button.grab_focus()

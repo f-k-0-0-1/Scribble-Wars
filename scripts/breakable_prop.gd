@@ -59,9 +59,8 @@ func _shatter() -> void:
 	is_broken = true
 	set_deferred("collision_layer", 0)
 	set_deferred("collision_mask", 0)
-	var audio_manager := get_node_or_null("/root/AudioManager")
-	if audio_manager != null and audio_manager.has_method("play_crate_break"):
-		audio_manager.call("play_crate_break")
+	AudioManager.play_sfx("crate_break")
+	AudioManager.play_haptic(20)
 	var scene := get_tree().current_scene if is_inside_tree() else null
 	if scene != null:
 		COMBAT_VFX.spawn_hit_sparks(scene, global_position, Vector2.UP, Color(0.85, 0.65, 0.38, 1.0), 8, 0.38)

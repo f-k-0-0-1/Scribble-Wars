@@ -144,9 +144,8 @@ func _choose_perk(perk_id: String) -> void:
 	if _chosen:
 		return
 	_chosen = true
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null and am.has_method("play_level_clear_fanfare"):
-		am.call("play_level_clear_fanfare")
+	AudioManager.play_ui_sfx("ui_card_flip")
+	AudioManager.play_haptic(12)
 	get_tree().paused = false
 	perk_selected.emit(perk_id)
 	queue_free()

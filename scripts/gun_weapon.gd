@@ -70,9 +70,8 @@ func start_reload() -> void:
 		return
 	is_reloading = true
 	_reload_elapsed = 0.0
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null and am.has_method("play_trap_tick"):
-		am.call("play_trap_tick")
+	AudioManager.play_sfx("weapon_reload")
+	AudioManager.play_haptic(16)
 	ammo_changed.emit(current_ammo, max_ammo, true, false)
 
 
@@ -91,9 +90,8 @@ func _finish_reload(was_active_reload: bool) -> void:
 	current_ammo = maxi(max_ammo, 1)
 	if was_active_reload:
 		next_shot_overcharged = true
-		var am := get_node_or_null("/root/AudioManager")
-		if am != null and am.has_method("play_parry_chime"):
-			am.call("play_parry_chime")
+		AudioManager.play_sfx("active_reload_perfect")
+		AudioManager.play_haptic_pattern([18, 25, 30])
 		var scene := get_tree().current_scene if is_inside_tree() else null
 		var wielder := _get_wielder()
 		if scene != null and is_instance_valid(wielder):
@@ -101,9 +99,7 @@ func _finish_reload(was_active_reload: bool) -> void:
 			if scene.has_method("notify_hint_action"):
 				scene.call("notify_hint_action", "active_reload")
 	else:
-		var am := get_node_or_null("/root/AudioManager")
-		if am != null and am.has_method("play_button_click"):
-			am.call("play_button_click")
+		AudioManager.play_sfx("ui_click")
 	ammo_changed.emit(current_ammo, max_ammo, false, false)
 
 
@@ -129,9 +125,12 @@ func fire_bullet() -> void:
 	next_shot_overcharged = false
 	current_ammo = maxi(current_ammo - 1, 0)
 
-	var audio_manager := get_node_or_null("/root/AudioManager")
-	if audio_manager != null and audio_manager.has_method("play_gun_shot"):
-		audio_manager.call("play_gun_shot")
+	if max_ammo >= 20:
+		AudioManager.play_sfx("smg_shot")
+		AudioManager.play_haptic(10)
+	else:
+		AudioManager.play_sfx("pistol_shot")
+		AudioManager.play_haptic(20)
 
 	if bullet_scene == null:
 		return

@@ -103,6 +103,7 @@ func _spawn_ink_puddle(pos: Vector2) -> void:
 	var scene := get_tree().current_scene if is_inside_tree() else null
 	if scene == null:
 		return
+	AudioManager.play_sfx("ink_blotter_cast")
 
 	# Clean dead refs & cap at 2 active puddles per Ink Blotter
 	var alive: Array[Node] = []

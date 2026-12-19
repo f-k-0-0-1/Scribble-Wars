@@ -73,6 +73,8 @@ func _ready() -> void:
 	_init_health()
 	_setup_damage_shader()
 	emit_signal("boss_health_changed", current_health, max_health, 0.0, phase, boss_title)
+	AudioManager.play_sfx("boss_intro_roar")
+	AudioManager.play_haptic_pattern([50, 40, 80])
 
 
 func _exit_tree() -> void:
@@ -480,9 +482,8 @@ func _start_meteor_windup(player: Node2D) -> void:
 
 func _execute_meteor_slam(player: Node2D) -> void:
 	var scene := get_tree().current_scene
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null and am.has_method("play_barrel_explosion"):
-		am.call("play_barrel_explosion")
+	AudioManager.play_sfx("boss_slam")
+	AudioManager.play_haptic(75)
 	for pt in _meteor_targets:
 		if scene != null:
 			COMBAT_VFX.spawn_explosion_blast(scene, pt, 74.0, Color(1.0, 0.30, 0.18, 0.95))
@@ -616,8 +617,15 @@ func _trigger_phase_2() -> void:
 			player.call("apply_external_impulse", to_p.normalized() * 340.0)
 	apply_stagger(0.0)
 	_enter_recover(0.65)
+	AudioManager.play_sfx("boss_phase_shift")
+	AudioManager.play_haptic_pattern([60, 40, 85])
+	AudioManager.play_sfx("boss_summon")
 	call_deferred("_fire_radial_volley", 6, Vector2.RIGHT)
-	call_deferred("emit_signal", "boss_summon_requested", global_position)
+	call_deferred("_emit_boss_summon")
+
+
+func _emit_boss_summon() -> void:
+	boss_summon_requested.emit(global_position)
 
 
 func _die() -> void:

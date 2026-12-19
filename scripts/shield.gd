@@ -64,6 +64,7 @@ func _process(delta: float) -> void:
 func block() -> void:
 	if not blocking_active:
 		_block_started_msec = Time.get_ticks_msec()
+		AudioManager.play_sfx("shield_raise")
 	blocking_active = true
 	super.block()
 
@@ -208,11 +209,9 @@ func _spawn_feedback(text: String, color: Color, size: int) -> void:
 
 
 func _play_block_impact(is_parry: bool = false) -> void:
-	var am := get_node_or_null("/root/AudioManager")
-	if is_parry and am != null and am.has_method("play_parry_chime"):
-		am.call("play_parry_chime")
-	if AudioManager.shield_impact_player != null and AudioManager.shield_impact_player.stream != null:
-		AudioManager.shield_impact_player.pitch_scale = 1.32 if is_parry else randf_range(0.95, 1.05)
-		AudioManager.shield_impact_player.play()
-		return
-	AudioManager.play_shield_impact()
+	if is_parry:
+		AudioManager.play_sfx("parry_perfect")
+		AudioManager.play_haptic_pattern([25, 30, 50])
+	else:
+		AudioManager.play_sfx("shield_block")
+		AudioManager.play_haptic(30)

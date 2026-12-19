@@ -52,6 +52,9 @@ func enter(_previous_state_name: String, data: Dictionary = {}) -> void:
 		_run_auto_fire_loop(_run_id)
 		return
 
+	if String(player.right_hand_item.get("item_name")) == "Battle Axe":
+		AudioManager.play_sfx("axe_windup")
+
 	_run_combo_sequence(_run_id)
 
 

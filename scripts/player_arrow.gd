@@ -61,6 +61,8 @@ func _on_body_entered(body: Node2D) -> void:
 		COMBAT_VFX.spawn_explosion_blast(scene, global_position, 72.0, Color("#7B4AE2"))
 	if body.is_in_group("enemy") or body.is_in_group("breakable"):
 		_hit_bodies.append(body)
+		AudioManager.play_sfx("bow_hit")
+		AudioManager.play_haptic(18)
 		if body.has_method("take_damage"):
 			body.call("take_damage", damage, valid_shooter)
 		if body.is_in_group("enemy") and body.has_method("add_ink_blot"):

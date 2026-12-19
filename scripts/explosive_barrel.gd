@@ -82,9 +82,8 @@ func detonate(attacker: Node2D = null) -> void:
 	if not is_instance_valid(attacker) and is_instance_valid(tree):
 		attacker = tree.get_first_node_in_group("player") as Node2D
 
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null and am.has_method("play_material_impact"):
-		am.call("play_material_impact", "explosion", true)
+	AudioManager.play_sfx("barrel_explode")
+	AudioManager.play_haptic(65)
 
 	if scene != null:
 		COMBAT_VFX.spawn_explosion_blast(scene, global_position, blast_radius, Color(1.0, 0.42, 0.16, 0.96))

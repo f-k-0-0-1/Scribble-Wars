@@ -79,6 +79,87 @@ var _target_combat_cached: float = 0.0
 var _target_boss_cached: float = 0.0
 var _target_hb_cached: float = 0.0
 var _last_mix_sig: Vector4 = Vector4(-1.0, -1.0, -1.0, -1.0)
+var _stream_cache: Dictionary = {}
+var _sfx_pool: Array[AudioStreamPlayer] = []
+var _ui_pool: Array[AudioStreamPlayer] = []
+var _sfx_pool_idx: int = 0
+var _ui_pool_idx: int = 0
+var _last_haptic_msec: int = 0
+var _haptic_pattern_token: int = 0
+
+const SFX_REGISTRY: Dictionary = {
+	# Player Axe (5 distinct cues)
+	"axe_windup": {"paths": ["res://audio/sfx_library/world/swing-1.ogg", "res://audio/sfx_library/world/swing-2.ogg", "res://audio/sfx_library/world/swing-3.ogg", "res://audio/sfx_library/world/swing-4.ogg"], "db": -3.0, "p_min": 0.86, "p_max": 0.94, "gap": 80},
+	"axe_swing": {"paths": ["res://audio/spin_woosh_sfx.ogg", "res://audio/sfx_library/world/whoosh-1.ogg", "res://audio/sfx_library/world/whoosh-2.ogg"], "db": -2.0, "p_min": 0.90, "p_max": 1.00, "gap": 70},
+	"axe_hit": {"paths": ["res://audio/sfx_library/hit/hit-heavy-1.ogg", "res://audio/sfx_library/hit/hit-heavy-2.ogg", "res://audio/sfx_library/hit/hit-heavy-3.ogg", "res://audio/sfx_library/hit/hit-heavy-4.ogg"], "db": -1.0, "p_min": 0.92, "p_max": 1.04, "gap": 45},
+	"axe_cleave_heavy": {"paths": ["res://audio/sfx_library/farm/axe-chop-1.ogg", "res://audio/sfx_library/farm/axe-chop-2.ogg", "res://audio/sfx_library/farm/axe-chop-3.ogg", "res://audio/sfx_library/farm/axe-chop-4.ogg"], "db": -1.0, "p_min": 0.88, "p_max": 0.98, "gap": 120},
+	"axe_guard_break": {"paths": ["res://audio/sfx_library/world/rock-crumble-1.ogg", "res://audio/sfx_library/world/rock-crumble-2.ogg", "res://audio/sfx_library/world/rock-crumble-3.ogg", "res://audio/sfx_library/world/rock-crumble-4.ogg"], "db": -1.0, "p_min": 0.94, "p_max": 1.04, "gap": 120},
+	# Player Weapons, Defense & Movement
+	"sword_slash": {"paths": ["res://audio/swod_slash_sfx.ogg", "res://audio/sfx_library/world/swing-1.ogg", "res://audio/sfx_library/world/swing-2.ogg"], "db": -3.0, "p_min": 0.95, "p_max": 1.08, "gap": 50},
+	"sword_hit": {"paths": ["res://audio/sfx_library/hit/sword-hit-1.ogg", "res://audio/sfx_library/hit/sword-hit-2.ogg", "res://audio/sfx_library/hit/sword-hit-3.ogg", "res://audio/sfx_library/hit/sword-hit-4.ogg"], "db": -2.0, "p_min": 0.94, "p_max": 1.06, "gap": 40},
+	"spear_thrust": {"paths": ["res://audio/spear_thrust_sfx.ogg"], "db": -3.0, "p_min": 0.94, "p_max": 1.06, "gap": 55},
+	"spear_hit": {"paths": ["res://audio/sfx_library/hit/stab-1.ogg", "res://audio/sfx_library/hit/stab-2.ogg", "res://audio/sfx_library/hit/stab-3.ogg", "res://audio/sfx_library/hit/stab-4.ogg"], "db": -2.0, "p_min": 0.95, "p_max": 1.06, "gap": 40},
+	"bow_draw": {"paths": ["res://audio/sfx_library/powerup/charge-up-1.ogg", "res://audio/sfx_library/powerup/charge-up-2.ogg"], "db": -8.0, "p_min": 0.96, "p_max": 1.04, "gap": 120},
+	"bow_release": {"paths": ["res://audio/sfx_library/shoot/bow-twang-1.ogg", "res://audio/sfx_library/shoot/bow-twang-2.ogg", "res://audio/sfx_library/shoot/bow-twang-3.ogg", "res://audio/sfx_library/shoot/bow-twang-4.ogg"], "db": -2.0, "p_min": 0.95, "p_max": 1.06, "gap": 50},
+	"bow_power_shot": {"paths": ["res://audio/sfx_library/shoot/bow-twang-1.ogg", "res://audio/sfx_library/shoot/bow-twang-2.ogg"], "db": 0.0, "p_min": 0.85, "p_max": 0.92, "gap": 80},
+	"bow_hit": {"paths": ["res://audio/sfx_library/hit/arrow-hit-1.ogg", "res://audio/sfx_library/hit/arrow-hit-2.ogg", "res://audio/sfx_library/hit/arrow-hit-3.ogg", "res://audio/sfx_library/hit/arrow-hit-4.ogg"], "db": -2.0, "p_min": 0.94, "p_max": 1.06, "gap": 40},
+	"pistol_shot": {"paths": ["res://audio/sfx_library/shoot/gunshot-1.ogg", "res://audio/sfx_library/shoot/gunshot-2.ogg", "res://audio/sfx_library/shoot/gunshot-3.ogg", "res://audio/sfx_library/shoot/gunshot-4.ogg"], "db": -4.0, "p_min": 0.95, "p_max": 1.06, "gap": 45},
+	"smg_shot": {"paths": ["res://audio/sfx_library/shoot/machine-gun-1.ogg", "res://audio/sfx_library/shoot/machine-gun-2.ogg", "res://audio/sfx_library/shoot/machine-gun-3.ogg", "res://audio/sfx_library/shoot/machine-gun-4.ogg"], "db": -5.0, "p_min": 0.96, "p_max": 1.08, "gap": 35},
+	"weapon_reload": {"paths": ["res://audio/sfx_library/shoot/reload-1.ogg", "res://audio/sfx_library/shoot/reload-2.ogg", "res://audio/sfx_library/shoot/reload-3.ogg", "res://audio/sfx_library/shoot/reload-4.ogg"], "db": -3.0, "p_min": 0.96, "p_max": 1.04, "gap": 120},
+	"active_reload_perfect": {"paths": ["res://audio/sfx_library/alert/ding-correct-1.ogg", "res://audio/sfx_library/alert/ding-correct-2.ogg"], "db": -2.0, "p_min": 1.02, "p_max": 1.08, "gap": 120},
+	"dry_fire": {"paths": ["res://audio/sfx_library/shoot/dry-fire-1.ogg", "res://audio/sfx_library/shoot/dry-fire-2.ogg", "res://audio/sfx_library/shoot/dry-fire-3.ogg"], "db": -4.0, "p_min": 0.96, "p_max": 1.04, "gap": 100},
+	"weapon_swap": {"paths": ["res://audio/sfx_library/hit/sword-draw-1.ogg", "res://audio/sfx_library/hit/sword-draw-2.ogg", "res://audio/sfx_library/hit/sword-draw-3.ogg"], "db": -4.0, "p_min": 0.95, "p_max": 1.06, "gap": 80},
+	"shield_raise": {"paths": ["res://audio/sfx_library/powerup/shield-on-1.ogg", "res://audio/sfx_library/powerup/shield-on-2.ogg"], "db": -5.0, "p_min": 0.95, "p_max": 1.05, "gap": 90},
+	"shield_block": {"paths": ["res://audio/sfx_library/hit/block-1.ogg", "res://audio/sfx_library/hit/block-2.ogg", "res://audio/sfx_library/hit/block-3.ogg", "res://audio/sfx_library/hit/block-4.ogg"], "db": -2.0, "p_min": 0.94, "p_max": 1.05, "gap": 45},
+	"parry_perfect": {"paths": ["res://audio/sfx_library/hit/sword-clash-1.ogg", "res://audio/sfx_library/hit/sword-clash-2.ogg", "res://audio/sfx_library/hit/sword-clash-3.ogg", "res://audio/sfx_library/hit/sword-clash-4.ogg"], "db": -1.0, "p_min": 1.00, "p_max": 1.08, "gap": 80},
+	"dash_whoosh": {"paths": ["res://audio/sfx_library/world/dash-1.ogg", "res://audio/sfx_library/world/dash-2.ogg", "res://audio/sfx_library/world/dash-3.ogg", "res://audio/sfx_library/world/dash-4.ogg"], "db": -4.0, "p_min": 0.95, "p_max": 1.06, "gap": 90},
+	"heal_flask": {"paths": ["res://audio/sfx_library/pickup/potion-drink-1.ogg", "res://audio/sfx_library/pickup/potion-drink-2.ogg", "res://audio/sfx_library/pickup/potion-drink-3.ogg"], "db": -2.0, "p_min": 0.96, "p_max": 1.05, "gap": 150},
+	"ink_burst": {"paths": ["res://audio/sfx_library/explosion/shockwave-1.ogg", "res://audio/sfx_library/explosion/shockwave-2.ogg", "res://audio/sfx_library/explosion/shockwave-3.ogg"], "db": 0.0, "p_min": 0.94, "p_max": 1.02, "gap": 180},
+	"player_hurt": {"paths": ["res://audio/sfx_library/hit/hurt-1.ogg", "res://audio/sfx_library/hit/hurt-2.ogg", "res://audio/sfx_library/hit/hurt-3.ogg", "res://audio/sfx_library/hit/hurt-4.ogg"], "db": -1.0, "p_min": 0.92, "p_max": 1.02, "gap": 120},
+	"kill_cam_boom": {"paths": ["res://audio/sfx_library/explosion/implosion-1.ogg", "res://audio/sfx_library/explosion/implosion-2.ogg"], "db": -2.0, "p_min": 0.90, "p_max": 1.00, "gap": 200},
+	# Enemies & Boss
+	"enemy_telegraph_ping": {"paths": ["res://audio/sfx_library/alert/warning-1.ogg", "res://audio/sfx_library/alert/warning-2.ogg"], "db": -6.0, "p_min": 0.96, "p_max": 1.06, "gap": 110},
+	"enemy_hit_flesh": {"paths": ["res://audio/sfx_library/hit/enemy-hit-1.ogg", "res://audio/sfx_library/hit/enemy-hit-2.ogg", "res://audio/sfx_library/hit/enemy-hit-3.ogg", "res://audio/sfx_library/hit/enemy-hit-4.ogg"], "db": -3.0, "p_min": 0.92, "p_max": 1.08, "gap": 35},
+	"enemy_hit_crit": {"paths": ["res://audio/sfx_library/hit/crit-1.ogg", "res://audio/sfx_library/hit/crit-2.ogg", "res://audio/sfx_library/hit/crit-3.ogg"], "db": -1.0, "p_min": 0.96, "p_max": 1.08, "gap": 45},
+	"enemy_hit_armor": {"paths": ["res://audio/sfx_library/world/metal-clang-1.ogg", "res://audio/sfx_library/world/metal-clang-2.ogg", "res://audio/sfx_library/world/metal-clang-3.ogg", "res://audio/sfx_library/world/metal-clang-4.ogg"], "db": -3.0, "p_min": 0.92, "p_max": 1.05, "gap": 40},
+	"enemy_die": {"paths": ["res://audio/sfx_library/hit/enemy-die-1.ogg", "res://audio/sfx_library/hit/enemy-die-2.ogg", "res://audio/sfx_library/hit/enemy-die-3.ogg", "res://audio/sfx_library/hit/enemy-die-4.ogg"], "db": -2.0, "p_min": 0.90, "p_max": 1.08, "gap": 45},
+	"shieldbearer_deflect": {"paths": ["res://audio/sfx_library/world/metal-clang-1.ogg", "res://audio/sfx_library/world/metal-clang-2.ogg", "res://audio/sfx_library/world/metal-clang-3.ogg"], "db": -2.0, "p_min": 1.02, "p_max": 1.12, "gap": 60},
+	"ink_blotter_cast": {"paths": ["res://audio/sfx_library/magic/curse-1.ogg", "res://audio/sfx_library/magic/curse-2.ogg", "res://audio/sfx_library/magic/curse-3.ogg"], "db": -3.0, "p_min": 0.92, "p_max": 1.04, "gap": 120},
+	"ink_puddle_squish": {"paths": ["res://audio/sfx_library/creature/slime-blob-1.ogg", "res://audio/sfx_library/creature/slime-blob-2.ogg", "res://audio/sfx_library/creature/slime-blob-3.ogg"], "db": -5.0, "p_min": 0.92, "p_max": 1.06, "gap": 160},
+	"mimic_ambush": {"paths": ["res://audio/sfx_library/horror/horror-sting-1.ogg", "res://audio/sfx_library/horror/horror-sting-2.ogg"], "db": -1.0, "p_min": 0.95, "p_max": 1.05, "gap": 180},
+	"boss_intro_roar": {"paths": ["res://audio/sfx_library/jingle/boss-intro-1.ogg", "res://audio/sfx_library/jingle/boss-intro-2.ogg"], "db": 0.0, "p_min": 0.96, "p_max": 1.02, "gap": 400},
+	"boss_phase_shift": {"paths": ["res://audio/sfx_library/creature/roar-1.ogg", "res://audio/sfx_library/creature/roar-2.ogg", "res://audio/sfx_library/creature/roar-3.ogg"], "db": 0.0, "p_min": 0.88, "p_max": 0.96, "gap": 300},
+	"boss_slam": {"paths": ["res://audio/sfx_library/explosion/explosion-big-1.ogg", "res://audio/sfx_library/explosion/explosion-big-2.ogg"], "db": 0.0, "p_min": 0.90, "p_max": 0.98, "gap": 180},
+	"boss_summon": {"paths": ["res://audio/sfx_library/magic/summon-1.ogg", "res://audio/sfx_library/magic/summon-2.ogg"], "db": -2.0, "p_min": 0.94, "p_max": 1.04, "gap": 200},
+	# World Props, Hazards & Pickups
+	"barrel_fuse": {"paths": ["res://audio/sfx_library/explosion/bomb-fuse-1.ogg", "res://audio/sfx_library/explosion/bomb-fuse-2.ogg"], "db": -4.0, "p_min": 0.95, "p_max": 1.05, "gap": 140},
+	"barrel_explode": {"paths": ["res://audio/sfx_library/explosion/explosion-1.ogg", "res://audio/sfx_library/explosion/explosion-2.ogg", "res://audio/sfx_library/explosion/explosion-3.ogg", "res://audio/sfx_library/explosion/explosion-4.ogg"], "db": 0.0, "p_min": 0.90, "p_max": 1.04, "gap": 90},
+	"spike_arm": {"paths": ["res://audio/sfx_library/mechanic/ratchet-1.ogg", "res://audio/sfx_library/mechanic/ratchet-2.ogg"], "db": -7.0, "p_min": 0.96, "p_max": 1.06, "gap": 90},
+	"spike_snap": {"paths": ["res://audio/sfx_library/hit/stab-1.ogg", "res://audio/sfx_library/hit/stab-2.ogg"], "db": -3.0, "p_min": 0.86, "p_max": 0.96, "gap": 80},
+	"crate_break": {"paths": ["res://audio/sfx_library/world/crate-break-1.ogg", "res://audio/sfx_library/world/crate-break-2.ogg", "res://audio/sfx_library/world/crate-break-3.ogg", "res://audio/sfx_library/world/crate-break-4.ogg"], "db": -2.0, "p_min": 0.92, "p_max": 1.08, "gap": 60},
+	"pot_break": {"paths": ["res://audio/sfx_library/world/pot-break-1.ogg", "res://audio/sfx_library/world/pot-break-2.ogg", "res://audio/sfx_library/world/pot-break-3.ogg", "res://audio/sfx_library/world/pot-break-4.ogg"], "db": -2.0, "p_min": 0.92, "p_max": 1.08, "gap": 60},
+	"chest_open": {"paths": ["res://audio/sfx_library/mechanic/chest-open-1.ogg", "res://audio/sfx_library/mechanic/chest-open-2.ogg", "res://audio/sfx_library/mechanic/chest-open-3.ogg"], "db": -2.0, "p_min": 0.96, "p_max": 1.04, "gap": 150},
+	"currency_pickup": {"paths": ["res://audio/sfx_library/pickup/coin-1.ogg", "res://audio/sfx_library/pickup/coin-2.ogg", "res://audio/sfx_library/pickup/coin-3.ogg", "res://audio/sfx_library/pickup/coin-4.ogg"], "db": -3.0, "p_min": 0.98, "p_max": 1.06, "gap": 35},
+	"shard_pickup": {"paths": ["res://audio/sfx_library/pickup/gem-1.ogg", "res://audio/sfx_library/pickup/gem-2.ogg", "res://audio/sfx_library/pickup/gem-3.ogg"], "db": -2.0, "p_min": 0.96, "p_max": 1.10, "gap": 45},
+	"health_pickup": {"paths": ["res://audio/sfx_library/pickup/heart-1.ogg", "res://audio/sfx_library/pickup/heart-2.ogg", "res://audio/sfx_library/pickup/heart-3.ogg"], "db": -2.0, "p_min": 0.96, "p_max": 1.06, "gap": 80},
+	"portal_unlock": {"paths": ["res://audio/sfx_library/magic/portal-1.ogg", "res://audio/sfx_library/magic/portal-2.ogg"], "db": -2.0, "p_min": 0.96, "p_max": 1.04, "gap": 200},
+	"wave_clear": {"paths": ["res://audio/sfx_library/jingle/checkpoint-1.ogg", "res://audio/sfx_library/jingle/checkpoint-2.ogg"], "db": -2.0, "p_min": 0.98, "p_max": 1.02, "gap": 300},
+	"level_clear": {"paths": ["res://audio/sfx_library/jingle/level-complete-1.ogg", "res://audio/sfx_library/jingle/level-complete-2.ogg"], "db": -1.0, "p_min": 0.98, "p_max": 1.02, "gap": 400},
+	"victory_fanfare": {"paths": ["res://audio/sfx_library/jingle/victory-1.ogg", "res://audio/sfx_library/jingle/victory-2.ogg"], "db": 0.0, "p_min": 1.00, "p_max": 1.00, "gap": 400},
+	"gameover_stinger": {"paths": ["res://audio/sfx_library/jingle/game-over-1.ogg", "res://audio/sfx_library/jingle/game-over-2.ogg"], "db": 0.0, "p_min": 1.00, "p_max": 1.00, "gap": 400},
+	# Notebook UI & Menus (Pause-Safe)
+	"ui_click": {"paths": ["res://audio/sfx_library/ui/tap-1.ogg", "res://audio/sfx_library/ui/tap-2.ogg", "res://audio/sfx_library/ui/tap-3.ogg", "res://audio/sfx_library/ui/tap-4.ogg"], "db": -3.0, "p_min": 0.96, "p_max": 1.06, "gap": 35},
+	"ui_hover": {"paths": ["res://audio/sfx_library/ui/hover-1.ogg", "res://audio/sfx_library/ui/hover-2.ogg"], "db": -9.0, "p_min": 0.96, "p_max": 1.06, "gap": 45},
+	"ui_page_turn": {"paths": ["res://audio/sfx_library/ui/page-turn-1.ogg", "res://audio/sfx_library/ui/page-turn-2.ogg", "res://audio/sfx_library/ui/page-turn-3.ogg"], "db": -3.0, "p_min": 0.95, "p_max": 1.05, "gap": 70},
+	"ui_toggle_on": {"paths": ["res://audio/sfx_library/ui/toggle-on-1.ogg", "res://audio/sfx_library/ui/toggle-on-2.ogg"], "db": -4.0, "p_min": 0.98, "p_max": 1.04, "gap": 50},
+	"ui_toggle_off": {"paths": ["res://audio/sfx_library/ui/toggle-off-1.ogg", "res://audio/sfx_library/ui/toggle-off-2.ogg"], "db": -4.0, "p_min": 0.96, "p_max": 1.02, "gap": 50},
+	"ui_purchase": {"paths": ["res://audio/sfx_library/pickup/ka-ching-1.ogg", "res://audio/sfx_library/pickup/ka-ching-2.ogg"], "db": -2.0, "p_min": 0.98, "p_max": 1.06, "gap": 80},
+	"ui_equip": {"paths": ["res://audio/sfx_library/pickup/equip-1.ogg", "res://audio/sfx_library/pickup/equip-2.ogg"], "db": -3.0, "p_min": 0.96, "p_max": 1.04, "gap": 70},
+	"ui_error": {"paths": ["res://audio/sfx_library/ui/deny-1.ogg", "res://audio/sfx_library/ui/deny-2.ogg"], "db": -3.0, "p_min": 0.96, "p_max": 1.04, "gap": 90},
+	"ui_card_deal": {"paths": ["res://audio/sfx_library/card/card-deal-1.ogg", "res://audio/sfx_library/card/card-deal-2.ogg", "res://audio/sfx_library/card/card-deal-3.ogg"], "db": -3.0, "p_min": 0.95, "p_max": 1.06, "gap": 50},
+	"ui_card_flip": {"paths": ["res://audio/sfx_library/card/card-flip-1.ogg", "res://audio/sfx_library/card/card-flip-2.ogg", "res://audio/sfx_library/card/card-flip-3.ogg"], "db": -3.0, "p_min": 0.96, "p_max": 1.05, "gap": 60},
+	"ui_close": {"paths": ["res://audio/sfx_library/ui/menu-close-1.ogg", "res://audio/sfx_library/ui/menu-close-2.ogg"], "db": -4.0, "p_min": 0.96, "p_max": 1.04, "gap": 70},
+}
 
 var footstep_timer: float = 0.0
 var left_foot_next: bool = true
@@ -146,6 +227,9 @@ func _ready() -> void:
 	_setup_music_bus()
 	_init_procedural_sfx()
 	_init_adaptive_music_stems()
+	_init_sfx_pools()
+	if button_click_player != null:
+		button_click_player.process_mode = Node.PROCESS_MODE_ALWAYS
 
 	var sm := get_node_or_null("/root/SaveManager")
 	if sm != null:
@@ -657,24 +741,18 @@ func play_shield_slide() -> void:
 
 
 func play_shield_impact() -> void:
-	play_material_impact("armor")
-	if shield_impact_player == null:
-		return
-
-	if shield_impact_player.stream == null:
-		return
-
-	shield_impact_player.pitch_scale = randf_range(0.95, 1.05)
-	shield_impact_player.play()
+	play_sfx("shield_block")
+	if shield_impact_player != null and shield_impact_player.stream != null:
+		shield_impact_player.pitch_scale = randf_range(0.95, 1.05)
+		shield_impact_player.play()
 
 
 func play_button_click() -> void:
-	if button_click_player == null:
+	if not _ui_pool.is_empty():
+		play_ui_sfx("ui_click")
 		return
-
-	if button_click_player.stream == null:
+	if button_click_player == null or button_click_player.stream == null:
 		return
-
 	button_click_player.pitch_scale = randf_range(0.98, 1.02)
 	button_click_player.play()
 
@@ -682,9 +760,10 @@ func play_button_click() -> void:
 func play_enemy_hit(is_crit: bool = false) -> void:
 	if not _can_play_sfx("hit", 32):
 		return
-	if enemy_hit_player != null and enemy_hit_player.stream != null:
-		enemy_hit_player.pitch_scale = randf_range(1.16, 1.30) if is_crit else randf_range(0.92, 1.08)
-		enemy_hit_player.play()
+	if is_crit:
+		play_sfx("enemy_hit_crit")
+	else:
+		play_sfx("enemy_hit_flesh")
 	play_material_impact("flesh", is_crit)
 
 
@@ -707,63 +786,201 @@ func play_material_impact(material: String = "flesh", is_heavy: bool = false) ->
 
 
 func play_enemy_death() -> void:
+	if not _sfx_pool.is_empty():
+		play_sfx("enemy_die")
+		return
 	if enemy_death_player != null and enemy_death_player.stream != null:
 		enemy_death_player.pitch_scale = randf_range(0.9, 1.1)
 		enemy_death_player.play()
 
 
 func play_parry_chime() -> void:
+	if SFX_REGISTRY.has("parry_perfect"):
+		play_sfx("parry_perfect")
+		return
 	if parry_chime_player != null and parry_chime_player.stream != null:
 		parry_chime_player.pitch_scale = randf_range(0.98, 1.05)
 		parry_chime_player.play()
 
 
 func play_trap_snap() -> void:
+	if SFX_REGISTRY.has("spike_snap"):
+		play_sfx("spike_snap")
+		return
 	if trap_snap_player != null and trap_snap_player.stream != null:
 		trap_snap_player.pitch_scale = randf_range(0.92, 1.08)
 		trap_snap_player.play()
 
 
 func play_trap_tick() -> void:
+	if SFX_REGISTRY.has("spike_arm"):
+		play_sfx("spike_arm")
+		return
 	if trap_tick_player != null and trap_tick_player.stream != null:
 		trap_tick_player.pitch_scale = randf_range(0.96, 1.04)
 		trap_tick_player.play()
 
 
 func play_crate_break() -> void:
+	if SFX_REGISTRY.has("crate_break"):
+		play_sfx("crate_break")
+		return
 	if crate_break_player != null and crate_break_player.stream != null:
 		crate_break_player.pitch_scale = randf_range(0.88, 1.12)
 		crate_break_player.play()
 
 
 func play_heal_chime() -> void:
+	if SFX_REGISTRY.has("heal_flask"):
+		play_sfx("heal_flask")
+		return
 	if heal_chime_player != null and heal_chime_player.stream != null:
 		heal_chime_player.pitch_scale = randf_range(0.98, 1.03)
 		heal_chime_player.play()
 
 
 func play_wave_fanfare() -> void:
+	if SFX_REGISTRY.has("wave_clear"):
+		play_sfx("wave_clear")
+		return
 	if wave_clear_player != null and wave_clear_player.stream != null:
 		wave_clear_player.pitch_scale = 1.0
 		wave_clear_player.play()
 
 
 func play_level_clear_fanfare() -> void:
+	if SFX_REGISTRY.has("level_clear"):
+		play_sfx("level_clear")
+		return
 	if wave_clear_player != null and wave_clear_player.stream != null:
 		wave_clear_player.pitch_scale = 1.18
 		wave_clear_player.play()
 
 
 func play_player_hurt() -> void:
+	if SFX_REGISTRY.has("player_hurt"):
+		play_sfx("player_hurt")
+		return
 	if player_hurt_player != null and player_hurt_player.stream != null:
 		player_hurt_player.pitch_scale = randf_range(0.92, 1.06)
 		player_hurt_player.play()
 
 
 func play_dash_whoosh() -> void:
+	if SFX_REGISTRY.has("dash_whoosh"):
+		play_sfx("dash_whoosh")
+		return
 	if dash_whoosh_player != null and dash_whoosh_player.stream != null:
 		dash_whoosh_player.pitch_scale = randf_range(0.92, 1.12)
 		dash_whoosh_player.play()
+
+
+func _init_sfx_pools() -> void:
+	for i in range(8):
+		var p := AudioStreamPlayer.new()
+		p.name = "SfxPool_%d" % i
+		p.process_mode = Node.PROCESS_MODE_PAUSABLE
+		add_child(p)
+		_sfx_pool.append(p)
+	for i in range(4):
+		var u := AudioStreamPlayer.new()
+		u.name = "UiPool_%d" % i
+		u.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(u)
+		_ui_pool.append(u)
+
+
+func _get_cached_stream(path: String) -> AudioStream:
+	if _stream_cache.has(path):
+		return _stream_cache[path] as AudioStream
+	var stream := _load_audio(path)
+	if stream != null:
+		_stream_cache[path] = stream
+	return stream
+
+
+func play_sfx(event_key: String, pitch_override: float = -1.0, db_offset: float = 0.0) -> void:
+	_play_from_registry(event_key, _sfx_pool, false, pitch_override, db_offset)
+
+
+func play_ui_sfx(event_key: String, pitch_override: float = -1.0, db_offset: float = 0.0) -> void:
+	_play_from_registry(event_key, _ui_pool, true, pitch_override, db_offset)
+
+
+func _play_from_registry(
+	event_key: String,
+	pool: Array[AudioStreamPlayer],
+	is_ui: bool,
+	pitch_override: float,
+	db_offset: float
+) -> void:
+	if pool.is_empty() or not SFX_REGISTRY.has(event_key):
+		return
+	var entry: Dictionary = SFX_REGISTRY[event_key]
+	var gap_ms: int = int(entry.get("gap", 40))
+	if not _can_play_sfx("reg_" + event_key, gap_ms):
+		return
+	var paths: Array = entry.get("paths", [])
+	if paths.is_empty():
+		return
+	var chosen_path: String = String(paths[randi() % paths.size()])
+	var stream := _get_cached_stream(chosen_path)
+	if stream == null:
+		return
+	var p: AudioStreamPlayer = null
+	for candidate in pool:
+		if not candidate.playing:
+			p = candidate
+			break
+	if p == null:
+		if is_ui:
+			p = pool[_ui_pool_idx % pool.size()]
+			_ui_pool_idx += 1
+		else:
+			p = pool[_sfx_pool_idx % pool.size()]
+			_sfx_pool_idx += 1
+	var base_db: float = linear_to_db(maxf(0.001, _sfx_volume_linear))
+	p.stream = stream
+	p.volume_db = -80.0 if _sfx_volume_linear <= 0.001 else base_db + float(entry.get("db", 0.0)) + db_offset
+	if pitch_override > 0.0:
+		p.pitch_scale = pitch_override
+	else:
+		p.pitch_scale = randf_range(float(entry.get("p_min", 0.95)), float(entry.get("p_max", 1.05)))
+	p.play()
+
+
+func play_haptic(duration_ms: int = 20, force: bool = false) -> void:
+	var sm := get_node_or_null("/root/SaveManager")
+	if sm != null and not bool(sm.get("haptics_enabled")):
+		return
+	var now := Time.get_ticks_msec()
+	if not force and now - _last_haptic_msec < 28:
+		return
+	_last_haptic_msec = now
+	var intensity: float = 0.8 if sm == null else float(sm.get("haptics_intensity"))
+	var scaled_ms: int = maxi(8, int(round(float(duration_ms) * intensity)))
+	Input.vibrate_handheld(scaled_ms)
+
+
+func play_haptic_pattern(durations: Array) -> void:
+	if durations.is_empty():
+		return
+	var sm := get_node_or_null("/root/SaveManager")
+	if sm != null and not bool(sm.get("haptics_enabled")):
+		return
+	_haptic_pattern_token += 1
+	var token := _haptic_pattern_token
+	_run_haptic_pattern(durations, token)
+
+
+func _run_haptic_pattern(durations: Array, token: int) -> void:
+	for i in range(durations.size()):
+		if token != _haptic_pattern_token or not is_inside_tree():
+			return
+		var ms: int = int(durations[i])
+		if i % 2 == 0:
+			play_haptic(ms, true)
+		await get_tree().create_timer(maxf(0.015, float(ms) / 1000.0), true).timeout
 
 
 func set_music_volume(value: float) -> void:

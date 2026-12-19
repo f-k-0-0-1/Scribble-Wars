@@ -9,6 +9,7 @@ var save_path: String = DEFAULT_SAVE_PATH
 var music_volume: float = 0.35
 var sfx_volume: float = 0.60
 var haptics_enabled: bool = true
+var haptics_intensity: float = 0.8
 var touch_scale: float = 1.0
 var touch_opacity: float = 0.85
 var screen_shake_scale: float = 1.0
@@ -63,6 +64,7 @@ func load_data() -> void:
 	music_volume = clampf(float(cfg.get_value("settings", "music_volume", 0.35)), 0.0, 1.0)
 	sfx_volume = clampf(float(cfg.get_value("settings", "sfx_volume", 0.60)), 0.0, 1.0)
 	haptics_enabled = bool(cfg.get_value("settings", "haptics_enabled", true))
+	haptics_intensity = clampf(float(cfg.get_value("settings", "haptics_intensity", 0.8)), 0.35, 1.0)
 	touch_scale = clampf(float(cfg.get_value("settings", "touch_scale", 1.0)), 0.70, 1.40)
 	touch_opacity = clampf(float(cfg.get_value("settings", "touch_opacity", 0.85)), 0.35, 1.0)
 	screen_shake_scale = clampf(float(cfg.get_value("settings", "screen_shake_scale", 1.0)), 0.0, 1.0)
@@ -157,6 +159,7 @@ func save_data() -> void:
 	cfg.set_value("settings", "music_volume", music_volume)
 	cfg.set_value("settings", "sfx_volume", sfx_volume)
 	cfg.set_value("settings", "haptics_enabled", haptics_enabled)
+	cfg.set_value("settings", "haptics_intensity", haptics_intensity)
 	cfg.set_value("settings", "touch_scale", touch_scale)
 	cfg.set_value("settings", "touch_opacity", touch_opacity)
 	cfg.set_value("settings", "screen_shake_scale", screen_shake_scale)
@@ -205,6 +208,11 @@ func set_sfx_volume(value: float) -> void:
 
 func set_haptics_enabled(enabled: bool) -> void:
 	haptics_enabled = enabled
+	save_data()
+
+
+func set_haptics_intensity(value: float) -> void:
+	haptics_intensity = clampf(value, 0.35, 1.0)
 	save_data()
 
 

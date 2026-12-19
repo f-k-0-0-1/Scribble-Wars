@@ -65,6 +65,13 @@ func set_dash_attack(enabled: bool) -> void:
 func begin_damage() -> void:
 	hit_targets.clear()
 	hitbox.set_deferred("monitoring", true)
+	if item_name == "Battle Axe":
+		AudioManager.play_sfx("axe_swing")
+		AudioManager.play_haptic(15)
+	elif item_name == "Spear":
+		AudioManager.play_sfx("spear_thrust")
+	else:
+		AudioManager.play_sfx("sword_slash")
 	var wielder := _get_wielder()
 	var scene := get_tree().current_scene if is_inside_tree() else null
 	if is_instance_valid(wielder) and scene != null:
@@ -201,7 +208,21 @@ func _on_hitbox_body_entered(body: Node2D) -> void:
 
 	if body.is_in_group("enemy"):
 		var is_axe_hit := item_name == "Battle Axe"
-		COMBAT_VFX.hitstop(get_tree(), 0.068 if is_axe_hit else (0.052 if (is_dash_attack or current_combo_step >= 3) else 0.026), 0.14)
+		var is_heavy_hit := is_dash_attack or current_combo_step >= 3
+		if is_axe_hit:
+			if is_heavy_hit:
+				AudioManager.play_sfx("axe_cleave_heavy")
+				AudioManager.play_haptic(55)
+			else:
+				AudioManager.play_sfx("axe_hit")
+				AudioManager.play_haptic(32)
+		elif item_name == "Spear":
+			AudioManager.play_sfx("spear_hit")
+			AudioManager.play_haptic(22 if not is_heavy_hit else 34)
+		else:
+			AudioManager.play_sfx("sword_hit")
+			AudioManager.play_haptic(20 if not is_heavy_hit else 32)
+		COMBAT_VFX.hitstop(get_tree(), 0.068 if is_axe_hit else (0.052 if is_heavy_hit else 0.026), 0.14)
 
 	if is_instance_valid(wielder) and wielder.has_method("add_camera_shake"):
 		var shake := finisher_camera_shake if (is_dash_attack or current_combo_step >= 3) else (2.5 if current_combo_step == 2 else 1.7)

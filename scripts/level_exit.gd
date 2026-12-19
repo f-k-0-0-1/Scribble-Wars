@@ -61,7 +61,8 @@ func _on_body_entered(body: Node2D) -> void:
 		SceneManager.run_state["next_room_modifier"] = room_modifier
 	if body.has_method("heal") and floor_clear_heal > 0:
 		body.call("heal", floor_clear_heal)
-	AudioManager.play_button_click()
+	AudioManager.play_sfx("portal_unlock")
+	AudioManager.play_haptic_pattern([25, 30, 45])
 	exit_entered.emit(body)
 	if auto_change_scene:
 		SceneManager.call_deferred("change_scene", target_scene_path)

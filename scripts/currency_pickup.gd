@@ -129,11 +129,15 @@ func _collect(player_node: Node2D) -> void:
 			FLOATING_DAMAGE.spawn(scene, global_position, "+%d GOLD" % final_gold, Color(1.0, 0.86, 0.25, 1.0), 14)
 			COMBAT_VFX.spawn_hit_sparks(scene, global_position, Vector2.UP, Color(1.0, 0.86, 0.25, 1.0), 5, 0.22)
 
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null:
-		if am.has_method("play_heal_chime") and currency_type == "shard":
-			am.call("play_heal_chime")
-		elif am.has_method("play_button_click"):
-			am.call("play_button_click")
+	if currency_type == "shard":
+		AudioManager.play_sfx("shard_pickup")
+		AudioManager.play_haptic(14)
+	else:
+		var streak: int = 0
+		if scene != null and scene.get("_combo_count") != null:
+			streak = int(scene.get("_combo_count"))
+		var pitch_ramp: float = clampf(0.98 + float(mini(streak, 12)) * 0.022, 0.98, 1.25)
+		AudioManager.play_sfx("currency_pickup", pitch_ramp)
+		AudioManager.play_haptic(10)
 
 	queue_free()

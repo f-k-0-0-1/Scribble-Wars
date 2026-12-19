@@ -97,6 +97,7 @@ func begin_charge() -> void:
 	_ready_chime_played = false
 	_next_power_shot = false
 	_set_arrow_loaded(true)
+	AudioManager.play_sfx("bow_draw")
 	if is_instance_valid(bow_with_arrow):
 		bow_with_arrow.modulate = Color.WHITE
 
@@ -182,7 +183,12 @@ func fire_arrow() -> void:
 		bow_with_arrow.modulate = Color.WHITE
 
 	_set_arrow_loaded(false)
-	play_bow_shoot_sound()
+	if is_power:
+		AudioManager.play_sfx("bow_power_shot")
+		AudioManager.play_haptic(35)
+	else:
+		AudioManager.play_sfx("bow_release")
+		AudioManager.play_haptic(18)
 
 	if arrow_scene == null:
 		return
