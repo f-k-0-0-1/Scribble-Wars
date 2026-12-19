@@ -1,6 +1,7 @@
 extends Panel
 ## Live top-down scribble minimap for dungeon levels.
 
+const UI_THEME := preload("res://scripts/ui_theme.gd")
 const TILE_SIZE := 64.0
 
 var _dungeon_root: Node2D = null
@@ -9,12 +10,51 @@ var _map_origin: Vector2 = Vector2.ZERO
 var _map_world_size: Vector2 = Vector2(1920.0, 1280.0)
 var _pulse: float = 0.0
 var _redraw_accum: float = 0.0
+var _is_collapsed: bool = false
+var _expanded_size: Vector2 = Vector2.ZERO
+var _toggle_btn: Button = null
 
 
 func setup(dungeon_root: Node2D) -> void:
 	_dungeon_root = dungeon_root
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	add_theme_stylebox_override("panel", UI_THEME.make_panel_style(Color(0.957, 0.945, 0.918, 0.92), UI_THEME.INK_PRIMARY, 2, 8, 1))
+	_expanded_size = custom_minimum_size if custom_minimum_size.x > 0.0 else size
+	_ensure_toggle_button()
 	_build_map_texture()
+
+
+func _ensure_toggle_button() -> void:
+	if is_instance_valid(_toggle_btn):
+		return
+	_toggle_btn = Button.new()
+	_toggle_btn.name = "MinimapToggleBtn"
+	_toggle_btn.text = "-"
+	_toggle_btn.focus_mode = Control.FOCUS_NONE
+	_toggle_btn.anchor_left = 1.0
+	_toggle_btn.anchor_right = 1.0
+	_toggle_btn.offset_left = -24.0
+	_toggle_btn.offset_top = 4.0
+	_toggle_btn.offset_right = -4.0
+	_toggle_btn.offset_bottom = 24.0
+	UI_THEME.style_secondary_button(_toggle_btn, 11)
+	_toggle_btn.pressed.connect(_toggle_collapsed)
+	add_child(_toggle_btn)
+
+
+func _toggle_collapsed() -> void:
+	_is_collapsed = not _is_collapsed
+	if is_instance_valid(_toggle_btn):
+		_toggle_btn.text = "+" if _is_collapsed else "-"
+	if _is_collapsed:
+		if _expanded_size == Vector2.ZERO:
+			_expanded_size = size
+		custom_minimum_size = Vector2(36.0, 30.0)
+		size = Vector2(36.0, 30.0)
+	else:
+		custom_minimum_size = _expanded_size
+		size = _expanded_size
+	queue_redraw()
 
 
 func _build_map_texture() -> void:
@@ -70,7 +110,7 @@ func _world_to_minimap(world_pos: Vector2, map_rect: Rect2) -> Vector2:
 
 
 func _draw() -> void:
-	if _map_texture == null or not is_instance_valid(_dungeon_root):
+	if _is_collapsed or _map_texture == null or not is_instance_valid(_dungeon_root):
 		return
 
 	var pad := 6.0

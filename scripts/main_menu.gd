@@ -2,6 +2,7 @@ extends Control
 
 const HERO_CATALOG := preload("res://scripts/hero_catalog.gd")
 const SHOP_OVERLAY_SCRIPT := preload("res://scripts/shop_overlay.gd")
+const SKETCHBOOK_SCRIPT := preload("res://scripts/sketchbook_overlay.gd")
 const WEAPON_CATALOG := preload("res://scripts/weapon_catalog.gd")
 const UPGRADE_CATALOG := preload("res://scripts/upgrade_catalog.gd")
 const UI_THEME := preload("res://scripts/ui_theme.gd")
@@ -25,40 +26,83 @@ var _shards_pill_lbl: Label = null
 var _shop_btn: Button = null
 var _upgrade_alert_lbl: Label = null
 var _shop_overlay: CanvasLayer = null
+var _sketchbook_overlay: CanvasLayer = null
 var _endless_button: Button = null
+var _daily_button: Button = null
+var _sketchbook_button: Button = null
 var _difficulty_buttons: Dictionary = {}
 var _diff_desc_lbl: Label = null
 var _bob_phase: float = 0.0
+var _title_logo: TextureRect = null
 
 
 func _ready() -> void:
+	_setup_notebook_cover()
 	offline_button.text = "PLAY CAMPAIGN"
 	online_button.text = "ONLINE CO-OP"
 	quit_button.text = "QUIT GAME"
 
 	var vbox := get_node_or_null("VBoxContainer") as VBoxContainer
 	if vbox != null:
-		vbox.offset_top = -82.0
-		vbox.offset_bottom = 222.0
-		vbox.add_theme_constant_override("separation", 14)
+		vbox.offset_left = -150.0
+		vbox.offset_right = 150.0
+		vbox.offset_top = -78.0
+		vbox.offset_bottom = 228.0
+		vbox.add_theme_constant_override("separation", 12)
 
-	offline_button.custom_minimum_size = Vector2(280.0, 54.0)
-	online_button.custom_minimum_size = Vector2(280.0, 50.0)
-	quit_button.custom_minimum_size = Vector2(280.0, 48.0)
+	offline_button.custom_minimum_size = Vector2(300.0, 62.0)
+	online_button.custom_minimum_size = Vector2(300.0, 48.0)
+	quit_button.custom_minimum_size = Vector2(300.0, 44.0)
 
 	_endless_button = Button.new()
 	_endless_button.name = "EndlessArenaButton"
 	_endless_button.text = "ENDLESS ARENA"
-	_endless_button.custom_minimum_size = Vector2(280.0, 54.0)
-	UI_THEME.style_button(_endless_button, UI_THEME.COL_CRIMSON, Color(1.0, 0.36, 0.42, 1.0), Color(0.76, 0.16, 0.22, 1.0), Color.WHITE, 20, UI_THEME.COL_GOLD)
+	_endless_button.custom_minimum_size = Vector2(300.0, 54.0)
+	UI_THEME.style_button(_endless_button, UI_THEME.RED_MARGIN, Color(0.92, 0.30, 0.32, 1.0), Color(0.70, 0.16, 0.18, 1.0), Color.WHITE, 19, UI_THEME.INK_PRIMARY)
 	_endless_button.pressed.connect(_on_endless_pressed)
 	if vbox != null:
 		vbox.add_child(_endless_button)
 		vbox.move_child(_endless_button, 1)
 
-	UI_THEME.style_button(offline_button, UI_THEME.COL_EMERALD, Color(0.45, 0.96, 0.62, 1.0), Color(0.24, 0.72, 0.38, 1.0), UI_THEME.COL_INK_DARK, 20)
-	UI_THEME.style_button(online_button, UI_THEME.COL_PARCHMENT_CARD, Color(1.0, 0.98, 0.92, 1.0), Color(0.86, 0.82, 0.74, 1.0), UI_THEME.COL_INK_DARK, 18)
-	UI_THEME.style_button(quit_button, Color(0.92, 0.88, 0.84, 1.0), Color(1.0, 0.78, 0.78, 1.0), Color(0.82, 0.65, 0.65, 1.0), UI_THEME.COL_INK_DARK, 17)
+	_daily_button = Button.new()
+	_daily_button.name = "DailyDoodleButton"
+	var sv_d := get_node_or_null("/root/SaveManager")
+	var d_info: Dictionary = sv_d.call("get_daily_seed_info") if sv_d != null and sv_d.has_method("get_daily_seed_info") else {}
+	_daily_button.text = "DAILY DOODLE (%s • %s)" % [String(d_info.get("hero_id", "vanguard")).to_upper(), String(d_info.get("best_rank", "-"))]
+	_daily_button.custom_minimum_size = Vector2(300.0, 44.0)
+	UI_THEME.style_button(_daily_button, UI_THEME.COBALT_INK, Color(0.28, 0.54, 0.94, 1.0), Color(0.14, 0.34, 0.72, 1.0), Color.WHITE, 14, UI_THEME.INK_PRIMARY)
+	_daily_button.pressed.connect(func() -> void:
+		AudioManager.play_button_click()
+		_set_buttons_disabled(true)
+		SceneManager.start_daily_doodle_game()
+	)
+	if vbox != null:
+		vbox.add_child(_daily_button)
+		vbox.move_child(_daily_button, 2)
+
+	_sketchbook_overlay = SKETCHBOOK_SCRIPT.new()
+	_sketchbook_overlay.name = "SketchbookOverlay"
+	add_child(_sketchbook_overlay)
+	_sketchbook_button = Button.new()
+	_sketchbook_button.name = "SketchbookButton"
+	_sketchbook_button.text = "SKETCHBOOK & MILESTONES"
+	_sketchbook_button.custom_minimum_size = Vector2(300.0, 42.0)
+	UI_THEME.style_secondary_button(_sketchbook_button, 14)
+	_sketchbook_button.pressed.connect(func() -> void:
+		AudioManager.play_button_click()
+		if is_instance_valid(_sketchbook_overlay):
+			_sketchbook_overlay.call("open_sketchbook")
+	)
+	if vbox != null:
+		vbox.add_child(_sketchbook_button)
+		vbox.move_child(_sketchbook_button, 3)
+
+	UI_THEME.style_primary_button(offline_button, 22)
+	UI_THEME.style_secondary_button(online_button, 17)
+	if not NetworkClient.ENABLE_MULTIPLAYER:
+		online_button.text = "CO-OP (COMING SOON)"
+		online_button.disabled = true
+	UI_THEME.style_secondary_button(quit_button, 16)
 
 	offline_button.pressed.connect(_on_offline_pressed)
 	online_button.pressed.connect(_on_online_pressed)
@@ -70,8 +114,57 @@ func _ready() -> void:
 	_setup_difficulty_selector()
 
 
+func _setup_notebook_cover() -> void:
+	var paper := ColorRect.new()
+	paper.name = "NotebookPaper"
+	paper.set_anchors_preset(Control.PRESET_FULL_RECT)
+	paper.color = UI_THEME.PAPER_BG
+	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(paper)
+	move_child(paper, 0)
+
+	var bg := get_node_or_null("BG") as TextureRect
+	if bg != null:
+		bg.modulate = Color(0.94, 0.94, 0.96, 0.24)
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# Ruled notebook horizontal lines + red left margin
+	var lines_host := Control.new()
+	lines_host.name = "NotebookLines"
+	lines_host.set_anchors_preset(Control.PRESET_FULL_RECT)
+	lines_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(lines_host)
+	move_child(lines_host, 2)
+
+	for i in range(1, 20):
+		var rule := ColorRect.new()
+		rule.anchor_left = 0.0
+		rule.anchor_right = 1.0
+		rule.offset_top = float(i * 34)
+		rule.offset_bottom = float(i * 34 + 1)
+		rule.color = Color(UI_THEME.RULED_LINE.r, UI_THEME.RULED_LINE.g, UI_THEME.RULED_LINE.b, 0.55)
+		rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lines_host.add_child(rule)
+
+	var margin_line := ColorRect.new()
+	margin_line.anchor_top = 0.0
+	margin_line.anchor_bottom = 1.0
+	margin_line.offset_left = 68.0
+	margin_line.offset_right = 71.0
+	margin_line.color = Color(UI_THEME.RED_MARGIN.r, UI_THEME.RED_MARGIN.g, UI_THEME.RED_MARGIN.b, 0.55)
+	margin_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lines_host.add_child(margin_line)
+
+	_title_logo = get_node_or_null("TextureRect") as TextureRect
+	if _title_logo != null:
+		_title_logo.pivot_offset = _title_logo.size * 0.5
+
+
 func _process(delta: float) -> void:
 	_bob_phase += delta * 3.2
+	if is_instance_valid(_title_logo):
+		_title_logo.rotation = sin(_bob_phase * 0.55) * 0.018
+		_title_logo.position.y = sin(_bob_phase * 0.85) * 3.0
 	if is_instance_valid(_hero_portrait):
 		_hero_portrait.position.y = sin(_bob_phase) * 2.5
 	if is_instance_valid(_hero_hat_preview) and _hero_hat_preview.visible:
@@ -92,7 +185,7 @@ func _setup_shop_ui() -> void:
 	top_bar.offset_top = 18.0
 	top_bar.offset_right = -18.0
 	top_bar.offset_bottom = 128.0
-	top_bar.add_theme_stylebox_override("panel", UI_THEME.make_panel_style(UI_THEME.COL_SLATE_CARD, UI_THEME.COL_GOLD, 3, 12, 8))
+	top_bar.add_theme_stylebox_override("panel", UI_THEME.make_index_card_style(UI_THEME.INK_PRIMARY))
 	add_child(top_bar)
 
 	var m := MarginContainer.new()
@@ -108,7 +201,7 @@ func _setup_shop_ui() -> void:
 
 	_shards_pill_lbl = Label.new()
 	_shards_pill_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UI_THEME.style_label(_shards_pill_lbl, 14, UI_THEME.COL_CYAN)
+	UI_THEME.style_label(_shards_pill_lbl, 14, UI_THEME.COBALT_INK)
 	vb.add_child(_shards_pill_lbl)
 
 	_shop_btn = Button.new()
@@ -357,7 +450,7 @@ func _setup_difficulty_selector() -> void:
 	panel.offset_top = 140.0
 	panel.offset_right = -18.0
 	panel.offset_bottom = 250.0
-	panel.add_theme_stylebox_override("panel", UI_THEME.make_panel_style(UI_THEME.COL_SLATE_CARD, UI_THEME.COL_CYAN, 2, 12, 8))
+	panel.add_theme_stylebox_override("panel", UI_THEME.make_index_card_style(UI_THEME.INK_PRIMARY))
 	add_child(panel)
 
 	var m := MarginContainer.new()
@@ -374,7 +467,7 @@ func _setup_difficulty_selector() -> void:
 	var hdr := Label.new()
 	hdr.text = "RUN DIFFICULTY"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UI_THEME.style_label(hdr, 13, UI_THEME.COL_GOLD)
+	UI_THEME.style_label(hdr, 13, UI_THEME.INK_PRIMARY)
 	vb.add_child(hdr)
 
 	var row := HBoxContainer.new()
@@ -404,7 +497,7 @@ func _setup_difficulty_selector() -> void:
 	_diff_desc_lbl = Label.new()
 	_diff_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_diff_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UI_THEME.style_label(_diff_desc_lbl, 10, Color(0.86, 0.90, 0.96, 1.0))
+	UI_THEME.style_label(_diff_desc_lbl, 10, UI_THEME.INK_MUTED)
 	vb.add_child(_diff_desc_lbl)
 
 	var sv := get_node_or_null("/root/SaveManager")
@@ -432,6 +525,70 @@ func _select_difficulty(diff_id: String) -> void:
 			UI_THEME.style_button(btn, accent, accent.lightened(0.12), accent.darkened(0.12), UI_THEME.COL_INK_DARK, 10, Color.WHITE)
 		else:
 			UI_THEME.style_button(btn, Color(0.20, 0.23, 0.30, 1.0), Color(0.28, 0.32, 0.42, 1.0), Color(0.14, 0.16, 0.22, 1.0), UI_THEME.COL_PARCHMENT, 10, Color(0.45, 0.50, 0.62, 0.85))
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		get_viewport().set_input_as_handled()
+		if is_instance_valid(_shop_overlay) and _shop_overlay.visible:
+			_shop_overlay.call("close_shop")
+			return
+		if is_instance_valid(_sketchbook_overlay) and _sketchbook_overlay.visible:
+			_sketchbook_overlay.visible = false
+			return
+		_show_quit_confirm()
+
+
+func _show_quit_confirm() -> void:
+	var existing := get_node_or_null("QuitConfirmModal") as Control
+	if existing != null:
+		existing.visible = not existing.visible
+		return
+	var scrim := ColorRect.new()
+	scrim.name = "QuitConfirmModal"
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.color = Color(0.11, 0.12, 0.15, 0.65)
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(scrim)
+
+	var p := PanelContainer.new()
+	p.set_anchors_preset(Control.PRESET_CENTER)
+	p.offset_left = -180.0
+	p.offset_right = 180.0
+	p.offset_top = -80.0
+	p.offset_bottom = 80.0
+	p.add_theme_stylebox_override("panel", UI_THEME.make_index_card_style(UI_THEME.RED_MARGIN))
+	scrim.add_child(p)
+
+	var vb := VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 14)
+	p.add_child(vb)
+
+	var lbl := Label.new()
+	lbl.text = "QUIT SCRIBBLE WARS?"
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UI_THEME.style_label(lbl, 16, UI_THEME.INK_PRIMARY)
+	vb.add_child(lbl)
+
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 14)
+	vb.add_child(hb)
+
+	var yes_b := Button.new()
+	yes_b.text = "QUIT"
+	yes_b.custom_minimum_size = Vector2(110.0, 48.0)
+	UI_THEME.style_danger_button(yes_b, 13)
+	yes_b.pressed.connect(func() -> void: get_tree().quit())
+	hb.add_child(yes_b)
+
+	var no_b := Button.new()
+	no_b.text = "STAY"
+	no_b.custom_minimum_size = Vector2(110.0, 48.0)
+	UI_THEME.style_secondary_button(no_b, 13)
+	no_b.pressed.connect(func() -> void: scrim.visible = false)
+	hb.add_child(no_b)
 
 
 func _setup_dev_button() -> void:

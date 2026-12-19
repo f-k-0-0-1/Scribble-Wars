@@ -80,6 +80,17 @@ func begin_damage() -> void:
 		var span := 65.0 if item_name == "Spear" else 115.0
 		COMBAT_VFX.spawn_slash_arc(scene, wielder.global_position, dir, arc_color, rad, span)
 		_start_weapon_trail(scene, arc_color)
+		if current_combo_step >= 3:
+			var wid_oc := WeaponCatalog.id_from_item_name(item_name)
+			if WeaponCatalog.is_weapon_overclocked(wid_oc, self):
+				COMBAT_VFX.spawn_slash_arc(scene, wielder.global_position + dir * 24.0, dir, Color("#7B4AE2"), rad * 1.45, 95.0)
+				for cand in get_tree().get_nodes_in_group("enemy"):
+					if is_instance_valid(cand) and cand is Node2D and cand.get("is_dead") != true:
+						var to_c := (cand as Node2D).global_position - wielder.global_position
+						var d_len := to_c.length()
+						if d_len > 1.0 and d_len <= 175.0 and to_c.normalized().dot(dir) >= 0.35:
+							if cand.has_method("take_damage"):
+								cand.call("take_damage", maxi(roundi(float(damage) * 0.65), 10), wielder)
 
 
 func end_damage() -> void:
@@ -146,6 +157,12 @@ func _on_hitbox_body_entered(body: Node2D) -> void:
 
 	var final_damage := _compute_scaled_damage(wielder)
 	body.call("take_damage", final_damage, wielder)
+	if body.is_in_group("enemy") and (is_dash_attack or current_combo_step >= 3) and body.has_method("detonate_ink_blots"):
+		var sm_m := get_node_or_null("/root/SceneManager")
+		var can_det := (sm_m != null and sm_m.has_method("has_run_perk") and (bool(sm_m.call("has_run_perk", "ink_detonation")) or bool(sm_m.call("has_run_perk", "crimson_ink_plague"))))
+		if can_det or int(body.get("ink_blot_stacks")) > 0:
+			var spread := sm_m != null and sm_m.has_method("has_run_perk") and bool(sm_m.call("has_run_perk", "crimson_ink_plague"))
+			body.call("detonate_ink_blots", wielder, spread)
 
 	var scene := get_tree().current_scene
 	if scene != null:
@@ -177,9 +194,14 @@ func _on_hitbox_body_entered(body: Node2D) -> void:
 			if sm != null and sm.has_method("has_run_perk") and bool(sm.call("has_run_perk", "vampiric_strikes")):
 				if is_instance_valid(wielder) and wielder.has_method("heal"):
 					wielder.call("heal", 4)
+			var shove_mult := 1.6 if (sm != null and sm.has_method("has_run_perk") and bool(sm.call("has_run_perk", "heavy_shove"))) else 1.0
+			var axe_mult := 1.45 if item_name == "Battle Axe" else 1.0
+			if (shove_mult > 1.0 or axe_mult > 1.0) and body.has_method("apply_external_impulse"):
+				body.call("apply_external_impulse", impact_dir * 290.0 * shove_mult * axe_mult)
 
 	if body.is_in_group("enemy"):
-		COMBAT_VFX.hitstop(get_tree(), 0.052 if (is_dash_attack or current_combo_step >= 3) else 0.026, 0.14)
+		var is_axe_hit := item_name == "Battle Axe"
+		COMBAT_VFX.hitstop(get_tree(), 0.068 if is_axe_hit else (0.052 if (is_dash_attack or current_combo_step >= 3) else 0.026), 0.14)
 
 	if is_instance_valid(wielder) and wielder.has_method("add_camera_shake"):
 		var shake := finisher_camera_shake if (is_dash_attack or current_combo_step >= 3) else (2.5 if current_combo_step == 2 else 1.7)

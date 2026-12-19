@@ -119,12 +119,19 @@ var _lbl_zoom: Label
 
 func _ready() -> void:
 	layer = 120
+	if not OS.is_debug_build():
+		visible = false
+		set_process(false)
+		set_process_input(false)
+		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_ui()
 	_hide_all()
 
 
 func _input(event: InputEvent) -> void:
+	if not OS.is_debug_build():
+		return
 	if event is InputEventKey:
 		var kev := event as InputEventKey
 		if not kev.pressed or kev.echo:
@@ -172,6 +179,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if not OS.is_debug_build():
+		return
 	var tree := get_tree()
 	if tree == null:
 		return
@@ -325,6 +334,8 @@ func _is_any_popup_visible() -> bool:
 
 
 func open_code_or_menu() -> void:
+	if not OS.is_debug_build():
+		return
 	if is_unlocked:
 		open_menu()
 	else:
@@ -332,6 +343,8 @@ func open_code_or_menu() -> void:
 
 
 func open_code_prompt() -> void:
+	if not OS.is_debug_build():
+		return
 	if is_unlocked:
 		open_menu()
 		return
@@ -353,6 +366,8 @@ func _close_code_prompt() -> void:
 
 
 func toggle_menu() -> void:
+	if not OS.is_debug_build():
+		return
 	if not is_unlocked:
 		open_code_prompt()
 		return
@@ -363,6 +378,8 @@ func toggle_menu() -> void:
 
 
 func open_menu() -> void:
+	if not OS.is_debug_build():
+		return
 	if not is_unlocked:
 		open_code_prompt()
 		return

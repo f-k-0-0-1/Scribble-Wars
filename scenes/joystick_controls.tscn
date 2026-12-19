@@ -56,19 +56,19 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="SwordButton" type="TextureButton" parent="." unique_id=862944133]
-custom_maximum_size = Vector2(120, 120)
-anchors_preset = 6
+custom_minimum_size = Vector2(96, 96)
+anchors_preset = 3
 anchor_left = 1.0
-anchor_top = 0.5
+anchor_top = 1.0
 anchor_right = 1.0
-anchor_bottom = 0.5
-offset_left = -321.0
-offset_top = 112.0
-offset_right = -241.0
-offset_bottom = 192.0
+anchor_bottom = 1.0
+offset_left = -220.0
+offset_top = -170.0
+offset_right = -108.0
+offset_bottom = -58.0
 grow_horizontal = 0
-grow_vertical = 2
-pivot_offset = Vector2(40, 40)
+grow_vertical = 0
+pivot_offset = Vector2(56, 56)
 texture_normal = ExtResource("4_gxs1q")
 stretch_mode = 5
 
@@ -113,18 +113,18 @@ horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="ShieldButton" type="TextureButton" parent="." unique_id=1863453821]
-custom_maximum_size = Vector2(120, 120)
-anchors_preset = 6
+custom_minimum_size = Vector2(72, 72)
+anchors_preset = 3
 anchor_left = 1.0
-anchor_top = 0.5
+anchor_top = 1.0
 anchor_right = 1.0
-anchor_bottom = 0.5
-offset_left = -241.0
-offset_top = -20.0
-offset_right = -121.0
-offset_bottom = 100.0
+anchor_bottom = 1.0
+offset_left = -296.0
+offset_top = -244.0
+offset_right = -210.0
+offset_bottom = -158.0
 grow_horizontal = 0
-grow_vertical = 2
+grow_vertical = 0
 texture_normal = ExtResource("5_t3rwg")
 stretch_mode = 5
 
@@ -147,18 +147,18 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="DashButton" type="TextureButton" parent="." unique_id=1336875692]
-custom_maximum_size = Vector2(100, 100)
-anchors_preset = 6
+custom_minimum_size = Vector2(72, 72)
+anchors_preset = 3
 anchor_left = 1.0
-anchor_top = 0.5
+anchor_top = 1.0
 anchor_right = 1.0
-anchor_bottom = 0.5
-offset_left = -150.0
-offset_top = 128.0
-offset_right = -70.0
-offset_bottom = 208.0
+anchor_bottom = 1.0
+offset_left = -102.0
+offset_top = -238.0
+offset_right = -20.0
+offset_bottom = -156.0
 grow_horizontal = 0
-grow_vertical = 2
+grow_vertical = 0
 texture_normal = ExtResource("6_dash")
 stretch_mode = 5
 
@@ -181,18 +181,18 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="SwapButton" type="TextureButton" parent="." unique_id=1336875694]
-custom_maximum_size = Vector2(96, 96)
-anchors_preset = 6
+custom_minimum_size = Vector2(64, 64)
+anchors_preset = 3
 anchor_left = 1.0
-anchor_top = 0.5
+anchor_top = 1.0
 anchor_right = 1.0
-anchor_bottom = 0.5
-offset_left = -360.0
-offset_top = -35.0
-offset_right = -280.0
-offset_bottom = 45.0
+anchor_bottom = 1.0
+offset_left = -316.0
+offset_top = -132.0
+offset_right = -244.0
+offset_bottom = -60.0
 grow_horizontal = 0
-grow_vertical = 2
+grow_vertical = 0
 texture_normal = ExtResource("7_swap")
 stretch_mode = 5
 

@@ -49,7 +49,7 @@ func _ready() -> void:
 func _apply_loading_ui_polish() -> void:
 	for child in get_children():
 		if child is ColorRect:
-			(child as ColorRect).color = Color(0.07, 0.09, 0.13, 1.0)
+			(child as ColorRect).color = UI_THEME.PAPER_BG
 			break
 
 	var card := PanelContainer.new()
@@ -62,10 +62,11 @@ func _apply_loading_ui_polish() -> void:
 	card.offset_right = 290.0
 	card.offset_top = -135.0
 	card.offset_bottom = 135.0
-	card.add_theme_stylebox_override("panel", UI_THEME.make_panel_style(UI_THEME.COL_SLATE_CARD, UI_THEME.COL_GOLD, 3, 16, 12))
+	card.add_theme_stylebox_override("panel", UI_THEME.make_index_card_style(UI_THEME.INK_PRIMARY))
 	add_child(card)
 	# Put card behind existing StatusLabel / ProgressBar nodes
 	move_child(card, mini(1, get_child_count() - 1))
+	UI_THEME.pop_in(card, 0.22)
 
 	_crest_icon = TextureRect.new()
 	_crest_icon.texture = CREST_TEX
@@ -92,7 +93,7 @@ func _apply_loading_ui_polish() -> void:
 		status_label.offset_top = -40.0
 		status_label.offset_bottom = -8.0
 		status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		UI_THEME.style_label(status_label, 16, UI_THEME.COL_GOLD, UI_THEME.COL_INK_DARK, 3)
+		UI_THEME.style_label(status_label, 16, UI_THEME.INK_PRIMARY)
 
 	if is_instance_valid(progress_bar):
 		progress_bar.anchor_left = 0.5
@@ -104,7 +105,7 @@ func _apply_loading_ui_polish() -> void:
 		progress_bar.offset_top = 6.0
 		progress_bar.offset_bottom = 30.0
 		progress_bar.show_percentage = false
-		UI_THEME.style_progress_bar(progress_bar, UI_THEME.COL_CYAN, Color(0.06, 0.08, 0.12, 1.0), 8)
+		UI_THEME.style_progress_bar(progress_bar, UI_THEME.COBALT_INK, UI_THEME.PAPER_BG, 8)
 
 	var tip_lbl := Label.new()
 	tip_lbl.name = "TipLabel"
@@ -119,7 +120,7 @@ func _apply_loading_ui_polish() -> void:
 	tip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip_lbl.text = LOADING_TIPS[int(Time.get_ticks_msec()) % LOADING_TIPS.size()]
-	UI_THEME.style_label(tip_lbl, 11, UI_THEME.COL_PARCHMENT)
+	UI_THEME.style_label(tip_lbl, 11, UI_THEME.INK_PRIMARY)
 	add_child(tip_lbl)
 
 

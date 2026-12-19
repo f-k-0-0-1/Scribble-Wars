@@ -15,6 +15,7 @@ signal authority_changed(authority_id: int)
 signal enemy_snapshot_received(state: Dictionary)
 signal enemy_removed_received(enemy_id: int)
 
+const ENABLE_MULTIPLAYER: bool = false
 const GAMEPLAY_SCENE_PATH := "res://scenes/dungeon_01.tscn"
 const MAIN_MENU_SCENE_PATH := "res://scenes/main_menu.tscn"
 const REMOTE_PLAYER_SCENE: PackedScene = preload("res://scenes/remote_player.tscn")

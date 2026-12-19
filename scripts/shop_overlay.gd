@@ -14,6 +14,7 @@ const WEAPON_ROLES := {
 	"pistol": {"role": "MARKSMAN", "dmg": 0.74, "spd": 0.68, "util": 0.82, "delta_dmg": 0.11, "delta_spd": 0.07},
 	"bow": {"role": "RANGER", "dmg": 0.90, "spd": 0.56, "util": 0.92, "delta_dmg": 0.12, "delta_spd": 0.09},
 	"smg": {"role": "BULLETSTORM", "dmg": 0.56, "spd": 0.96, "util": 0.76, "delta_dmg": 0.10, "delta_spd": 0.04},
+	"axe": {"role": "JUGGERNAUT", "dmg": 0.95, "spd": 0.48, "util": 0.86, "delta_dmg": 0.14, "delta_spd": 0.04},
 }
 
 const STAT_ICONS := {
@@ -53,6 +54,16 @@ var _stats_vb: VBoxContainer = null
 var _stats_header_lbl: Label = null
 var _market_vb: VBoxContainer = null
 var _pulse_time: float = 0.0
+var _folder_tab_buttons: Array[Button] = []
+var _weapons_scroll: ScrollContainer = null
+var _stats_scroll: ScrollContainer = null
+var _market_scroll: ScrollContainer = null
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and visible:
+		get_viewport().set_input_as_handled()
+		close_shop()
 
 
 func _ready() -> void:
@@ -95,7 +106,7 @@ func _build_ui() -> void:
 	_panel = PanelContainer.new()
 	_panel.name = "ShopPanel"
 	_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_panel.add_theme_stylebox_override("panel", UI_THEME.make_panel_style(UI_THEME.COL_PARCHMENT, UI_THEME.COL_INK_DARK, 4, 14, 12))
+	_panel.add_theme_stylebox_override("panel", UI_THEME.make_index_card_style(UI_THEME.INK_PRIMARY))
 	_backdrop.add_child(_panel)
 
 	var margin := MarginContainer.new()
@@ -158,23 +169,80 @@ func _build_ui() -> void:
 
 	var close_btn := Button.new()
 	close_btn.name = "CloseShopButton"
-	close_btn.text = "CLOSE [ESC]"
-	close_btn.custom_minimum_size = Vector2(118.0, 38.0)
-	UI_THEME.style_button(close_btn, Color(0.95, 0.42, 0.40, 1.0), Color(1.0, 0.55, 0.52, 1.0), Color(0.80, 0.30, 0.28, 1.0), Color.WHITE, 12)
+	close_btn.text = "CLOSE"
+	close_btn.custom_minimum_size = Vector2(120.0, 56.0)
+	UI_THEME.style_danger_button(close_btn, 14)
 	close_btn.pressed.connect(close_shop)
 	header.add_child(close_btn)
 
-	# --- TABS ---
+	# --- NOTEBOOK FOLDER INDEX TABS ---
+	var tab_bar := HBoxContainer.new()
+	tab_bar.name = "NotebookFolderTabs"
+	tab_bar.add_theme_constant_override("separation", 8)
+	root_vb.add_child(tab_bar)
+
 	_tabs = TabContainer.new()
+	_tabs.tabs_visible = false
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_tabs.add_theme_font_override("font", UI_THEME.FONT_MAIN)
-	_tabs.add_theme_font_size_override("font_size", 14)
-	_tabs.add_theme_stylebox_override("panel", UI_THEME.make_panel_style(Color(0.92, 0.90, 0.85, 0.8), Color(0.22, 0.23, 0.26, 0.45), 2, 10, 0))
+	_tabs.add_theme_stylebox_override("panel", UI_THEME.make_panel_style(UI_THEME.PAPER_CARD, UI_THEME.INK_PRIMARY, 3, 10, 0))
 	root_vb.add_child(_tabs)
 
 	_build_weapons_split_tab()
 	_build_stats_tab()
 	_build_market_tab()
+
+	var tab_defs := [
+		{"title": "WEAPONS", "accent": UI_THEME.COBALT_INK},
+		{"title": "UPGRADES", "accent": UI_THEME.HIGHLIGHT_GOLD},
+		{"title": "BLACK MARKET", "accent": UI_THEME.RED_MARGIN},
+	]
+	_folder_tab_buttons.clear()
+	for i in range(tab_defs.size()):
+		var td: Dictionary = tab_defs[i]
+		var tb := Button.new()
+		tb.name = "FolderTab_" + str(i)
+		tb.text = String(td["title"])
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0.0, 60.0)
+		var t_idx: int = i
+		tb.pressed.connect(func() -> void: _switch_tab(t_idx))
+		tab_bar.add_child(tb)
+		_folder_tab_buttons.append(tb)
+	_refresh_folder_tab_styles()
+
+
+func _switch_tab(tab_idx: int) -> void:
+	AudioManager.play_button_click()
+	if is_instance_valid(_tabs):
+		_tabs.current_tab = clampi(tab_idx, 0, maxi(_tabs.get_tab_count() - 1, 0))
+	for sc: ScrollContainer in [_weapons_scroll, _stats_scroll, _market_scroll]:
+		if is_instance_valid(sc):
+			sc.scroll_vertical = 0
+	_refresh_folder_tab_styles()
+
+
+func _refresh_folder_tab_styles() -> void:
+	var cur := _tabs.current_tab if is_instance_valid(_tabs) else 0
+	var accents := [UI_THEME.COBALT_INK, UI_THEME.HIGHLIGHT_GOLD, UI_THEME.RED_MARGIN]
+	for i in range(_folder_tab_buttons.size()):
+		var tb := _folder_tab_buttons[i]
+		if not is_instance_valid(tb):
+			continue
+		var is_act := i == cur
+		var acc: Color = accents[i % accents.size()]
+		if is_act:
+			var st := UI_THEME.make_panel_style(UI_THEME.PAPER_CARD, UI_THEME.INK_PRIMARY, 3, 8, 0)
+			st.border_width_top = 6
+			st.border_width_bottom = 0
+			st.border_color = acc
+			tb.add_theme_stylebox_override("normal", st)
+			tb.add_theme_stylebox_override("hover", st)
+			tb.add_theme_stylebox_override("pressed", st)
+			tb.add_theme_font_override("font", UI_THEME.FONT_MAIN)
+			tb.add_theme_font_size_override("font_size", 18)
+			tb.add_theme_color_override("font_color", UI_THEME.INK_PRIMARY)
+		else:
+			UI_THEME.style_button(tb, Color("#DAD6CC"), Color("#E6E2D8"), Color("#CEC9BE"), UI_THEME.INK_MUTED, 15, UI_THEME.INK_PRIMARY)
 
 
 func _build_weapons_split_tab() -> void:
@@ -184,16 +252,16 @@ func _build_weapons_split_tab() -> void:
 	_tabs.add_child(split)
 
 	# Left: Weapon Cards Scroll List
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_stretch_ratio = 1.25
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	split.add_child(scroll)
+	_weapons_scroll = ScrollContainer.new()
+	_weapons_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_weapons_scroll.size_flags_stretch_ratio = 1.25
+	UI_THEME.configure_touch_scroll(_weapons_scroll, 20)
+	split.add_child(_weapons_scroll)
 
 	_weapons_list_vb = VBoxContainer.new()
 	_weapons_list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_weapons_list_vb.add_theme_constant_override("separation", 8)
-	scroll.add_child(_weapons_list_vb)
+	_weapons_list_vb.add_theme_constant_override("separation", 10)
+	_weapons_scroll.add_child(_weapons_list_vb)
 
 	# Right: Showcase Inspector Pedestal
 	var insp_panel := PanelContainer.new()
@@ -303,27 +371,27 @@ func _build_stats_tab() -> void:
 	UI_THEME.style_label(_stats_header_lbl, 13, UI_THEME.COL_INK_DARK)
 	container.add_child(_stats_header_lbl)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	container.add_child(scroll)
+	_stats_scroll = ScrollContainer.new()
+	_stats_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UI_THEME.configure_touch_scroll(_stats_scroll, 20)
+	container.add_child(_stats_scroll)
 
 	_stats_vb = VBoxContainer.new()
 	_stats_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_stats_vb.add_theme_constant_override("separation", 8)
-	scroll.add_child(_stats_vb)
+	_stats_vb.add_theme_constant_override("separation", 10)
+	_stats_scroll.add_child(_stats_vb)
 
 
 func _build_market_tab() -> void:
-	var scroll := ScrollContainer.new()
-	scroll.name = "BLACK MARKET"
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_tabs.add_child(scroll)
+	_market_scroll = ScrollContainer.new()
+	_market_scroll.name = "BLACK MARKET"
+	UI_THEME.configure_touch_scroll(_market_scroll, 20)
+	_tabs.add_child(_market_scroll)
 
 	_market_vb = VBoxContainer.new()
 	_market_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_market_vb.add_theme_constant_override("separation", 10)
-	scroll.add_child(_market_vb)
+	_market_scroll.add_child(_market_vb)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -335,6 +403,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func open_shop() -> void:
 	_update_panel_bounds()
 	visible = true
+	var js := get_tree().get_first_node_in_group("joystick")
+	if is_instance_valid(js) and js.has_method("reset_touch_state"):
+		js.call("reset_touch_state")
 	refresh()
 	UI_THEME.pop_in(_panel, 0.20)
 
@@ -449,9 +520,10 @@ func _rebuild_weapons_tab(sv: Node, shards: int) -> void:
 
 		var btn := Button.new()
 		btn.name = "BuyWeapon_" + wid
-		btn.custom_minimum_size = Vector2(146.0, 44.0)
+		btn.custom_minimum_size = Vector2(146.0, 56.0)
 		_configure_weapon_action_btn(btn, sv, wid, unlocked, lv, max_lv, unlock_cost, upg_cost, shards)
 		hb.add_child(btn)
+	UI_THEME.apply_touch_scroll_filters(_weapons_scroll)
 
 
 func _configure_weapon_action_btn(
@@ -595,7 +667,7 @@ func _rebuild_stats_tab(sv: Node, shards: int) -> void:
 
 		var btn := Button.new()
 		btn.name = "BuyStat_" + sid
-		btn.custom_minimum_size = Vector2(175.0, 44.0)
+		btn.custom_minimum_size = Vector2(175.0, 56.0)
 		if cur_lv < max_lv:
 			btn.text = "TRAIN (%d SHARDS)" % cost
 			btn.disabled = shards < cost
@@ -613,6 +685,7 @@ func _rebuild_stats_tab(sv: Node, shards: int) -> void:
 
 	if is_instance_valid(_stats_header_lbl):
 		_stats_header_lbl.text = "ARMORY TRAINING MASTERY: %d / 25 RANKS  •  PERMANENT ACROSS ALL RUNS" % total_ranks
+	UI_THEME.apply_touch_scroll_filters(_stats_scroll)
 
 
 func _rebuild_market_tab(sv: Node, shards: int) -> void:
@@ -669,7 +742,7 @@ func _rebuild_market_tab(sv: Node, shards: int) -> void:
 
 		var btn := Button.new()
 		btn.name = "BuyBoost_" + bid
-		btn.custom_minimum_size = Vector2(180.0, 46.0)
+		btn.custom_minimum_size = Vector2(180.0, 56.0)
 		if queued:
 			btn.text = "READY NEXT RUN"
 			btn.disabled = true
@@ -684,6 +757,7 @@ func _rebuild_market_tab(sv: Node, shards: int) -> void:
 					refresh()
 			)
 		hb.add_child(btn)
+	UI_THEME.apply_touch_scroll_filters(_market_scroll)
 
 
 func _show_feedback(msg: String, col: Color) -> void:

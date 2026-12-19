@@ -3,6 +3,14 @@ extends Node2D
 ## Lightweight floating combat text popup (damage numbers, heals, blocks, parries).
 
 const POPUP_FONT: Font = preload("res://fonts/EightBitDragon-anqx.ttf")
+static var _popup_pool: Array[Node2D] = []
+
+
+static func flush_pool() -> void:
+	for p in _popup_pool:
+		if is_instance_valid(p) and not p.is_queued_for_deletion():
+			p.queue_free()
+	_popup_pool.clear()
 
 
 static func _is_numeric_damage_text(text: String) -> bool:
@@ -28,22 +36,36 @@ static func spawn(
 		if sv != null and sv.get("damage_numbers_enabled") == false:
 			return
 
-	var popup := Node2D.new()
+	var popup: Node2D = null
+	var label: Label = null
+	while not _popup_pool.is_empty():
+		var cand: Node2D = _popup_pool.pop_back() as Node2D
+		if is_instance_valid(cand) and not cand.is_queued_for_deletion():
+			popup = cand
+			label = popup.get_node_or_null("Label") as Label
+			if popup.get_parent() != null:
+				popup.get_parent().remove_child(popup)
+			break
+	if popup == null:
+		popup = Node2D.new()
+		label = Label.new()
+		label.name = "Label"
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.position = Vector2(-60.0, -16.0)
+		label.custom_minimum_size = Vector2(120.0, 32.0)
+		label.add_theme_font_override("font", POPUP_FONT)
+		label.add_theme_color_override("font_outline_color", Color(0.08, 0.08, 0.08, 1.0))
+		label.add_theme_constant_override("outline_size", 4)
+		popup.add_child(label)
+
+	popup.modulate = Color.WHITE
+	popup.visible = true
 	popup.global_position = world_position + Vector2(randf_range(-10.0, 10.0), -18.0)
 	popup.z_index = 200
-
-	var label := Label.new()
 	label.text = text
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.position = Vector2(-60.0, -16.0)
-	label.custom_minimum_size = Vector2(120.0, 32.0)
-	label.add_theme_font_override("font", POPUP_FONT)
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
-	label.add_theme_color_override("font_outline_color", Color(0.08, 0.08, 0.08, 1.0))
-	label.add_theme_constant_override("outline_size", 4)
-	popup.add_child(label)
 
 	parent.add_child(popup)
 
@@ -56,4 +78,14 @@ static func spawn(
 		0.55
 	).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tween.tween_property(popup, "modulate:a", 0.0, 0.55).set_delay(0.15)
-	tween.chain().tween_callback(popup.queue_free)
+	tween.chain().tween_callback(func() -> void:
+		if not is_instance_valid(popup) or popup.is_queued_for_deletion():
+			return
+		if popup.get_parent() != null:
+			popup.get_parent().remove_child(popup)
+		popup.visible = false
+		if _popup_pool.size() < 32:
+			_popup_pool.append(popup)
+		else:
+			popup.queue_free()
+	)

@@ -108,6 +108,7 @@ func go_to_menu() -> void:
 
 
 func start_new_game() -> void:
+	Engine.time_scale = 1.0
 	reset_run_state()
 	run_state["difficulty"] = _get_saved_difficulty()
 	run_state["endless_loop"] = 0
@@ -116,11 +117,26 @@ func start_new_game() -> void:
 
 
 func start_endless_game() -> void:
+	Engine.time_scale = 1.0
 	reset_run_state()
 	run_state["difficulty"] = _get_saved_difficulty()
 	run_state["endless_loop"] = 0
 	run_state["endless_mode"] = true
 	change_scene(ENDLESS_ARENA_PATH)
+
+
+func start_daily_doodle_game() -> void:
+	Engine.time_scale = 1.0
+	reset_run_state()
+	var sv := get_node_or_null("/root/SaveManager")
+	var info: Dictionary = sv.call("get_daily_seed_info") if sv != null and sv.has_method("get_daily_seed_info") else {"seed": 20260101, "hero_id": "vanguard", "difficulty": "normal"}
+	run_state["daily_mode"] = true
+	run_state["daily_seed"] = int(info.get("seed", 20260101))
+	run_state["daily_hero"] = String(info.get("hero_id", "vanguard"))
+	run_state["difficulty"] = String(info.get("difficulty", "normal"))
+	run_state["endless_loop"] = 0
+	run_state["endless_mode"] = false
+	change_scene(FIRST_DUNGEON_PATH)
 
 func go_to_server_list() -> void:
 	change_scene(SERVER_LIST_PATH)

@@ -61,6 +61,10 @@ func _on_body_entered(body: Node2D) -> void:
 		_hit_bodies.append(body)
 		if body.has_method("take_damage"):
 			body.call("take_damage", damage, valid_shooter)
+		if body.is_in_group("enemy") and body.has_method("add_ink_blot"):
+			var sm_b := get_node_or_null("/root/SceneManager")
+			if sm_b != null and sm_b.has_method("has_run_perk") and (bool(sm_b.call("has_run_perk", "ink_blot_arrows")) or bool(sm_b.call("has_run_perk", "ink_detonation"))):
+				body.call("add_ink_blot", 1)
 		if scene != null:
 			var spark_color := (
 				Color(1.0, 0.86, 0.25, 1.0)

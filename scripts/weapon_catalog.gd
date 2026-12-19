@@ -68,6 +68,19 @@ const WEAPONS: Array[Dictionary] = [
 		"upgrade_note": "+14% Damage, Faster Spray, +3 Mag at Lv3 & Lv5",
 		"tint": Color(1.0, 0.56, 0.24, 1.0),
 	},
+	{
+		"id": "axe",
+		"name": "Executioner's Axe",
+		"short": "AXE",
+		"scene_path": "res://scenes/AxeWeapon.tscn",
+		"icon_path": "res://assets/PNG/Double (128px)/Items/weapon_axe_double.png",
+		"unlock_cost": 110,
+		"max_level": 5,
+		"upgrade_base_cost": 60,
+		"desc": "Heavy wide cleave with massive knockback for trap & barrel kills.",
+		"upgrade_note": "+18% Damage & +5% Cleave Speed per level",
+		"tint": Color(0.96, 0.42, 0.38, 1.0),
+	},
 ]
 
 
@@ -91,7 +104,23 @@ static func id_from_item_name(item_name: String) -> String:
 		"pistol": return "pistol"
 		"bow": return "bow"
 		"smg": return "smg"
+		"axe", "battle axe": return "axe"
 		_: return "sword"
+
+
+static func is_weapon_overclocked(weapon_id: String, host_node: Node = null) -> bool:
+	var tree := Engine.get_main_loop() as SceneTree
+	var root := tree.root if tree != null else (host_node.get_tree().root if is_instance_valid(host_node) and host_node.is_inside_tree() else null)
+	if root != null:
+		var sv := root.get_node_or_null("SaveManager")
+		if sv != null and sv.has_method("get_weapon_level") and int(sv.call("get_weapon_level", weapon_id)) >= 2:
+			return true
+		var sm := root.get_node_or_null("SceneManager")
+		if sm != null:
+			var oc: Array = sm.run_state.get("overclocked_weapons", [])
+			if oc.has(weapon_id):
+				return true
+	return false
 
 
 static func get_upgrade_cost(weapon_id: String, current_level: int) -> int:

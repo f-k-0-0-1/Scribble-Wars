@@ -14,6 +14,9 @@ var _chosen: bool = false
 func show_choices(owned_perks: Array) -> void:
 	layer = 75
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var js := get_tree().get_first_node_in_group("joystick")
+	if is_instance_valid(js) and js.has_method("reset_touch_state"):
+		js.call("reset_touch_state")
 	_choices = PERK_CATALOG.pick_three_perks(owned_perks)
 	_build_ui()
 	get_tree().paused = true
@@ -40,6 +43,7 @@ func _build_ui() -> void:
 	var backdrop := ColorRect.new()
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	backdrop.color = Color(0.04, 0.05, 0.08, 0.72)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
 
 	var center := CenterContainer.new()
@@ -64,10 +68,13 @@ func _build_ui() -> void:
 	cards_row.add_theme_constant_override("separation", 16)
 	outer_vb.add_child(cards_row)
 
+	var tilts := [-2.0, 0.0, 2.0]
 	for i in range(_choices.size()):
 		var p: Dictionary = _choices[i]
 		var card := _create_perk_card(p, i + 1)
 		cards_row.add_child(card)
+		card.pivot_offset = card.custom_minimum_size * 0.5
+		card.rotation_degrees = tilts[i % tilts.size()]
 		UI_THEME.pop_in(card, 0.22, float(i) * 0.06)
 
 
@@ -77,19 +84,25 @@ func _create_perk_card(perk: Dictionary, key_num: int) -> Control:
 
 	var panel := PanelContainer.new()
 	panel.name = "PerkCard_" + pid
-	panel.custom_minimum_size = Vector2(225, 275)
-	panel.add_theme_stylebox_override("panel", UI_THEME.make_panel_style(UI_THEME.COL_SLATE_CARD, accent, 4, 14, 8))
+	panel.custom_minimum_size = Vector2(225, 280)
+	panel.add_theme_stylebox_override("panel", UI_THEME.make_index_card_style(UI_THEME.INK_PRIMARY))
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 14)
 	margin.add_theme_constant_override("margin_right", 14)
-	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_top", 10)
 	margin.add_theme_constant_override("margin_bottom", 14)
 	panel.add_child(margin)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 8)
 	margin.add_child(vb)
+
+	# Highlighter-streak rarity bar across top of index card
+	var rarity_bar := ColorRect.new()
+	rarity_bar.custom_minimum_size = Vector2(0.0, 8.0)
+	rarity_bar.color = accent
+	vb.add_child(rarity_bar)
 
 	var icon := TextureRect.new()
 	icon.custom_minimum_size = Vector2(64, 64)
@@ -101,21 +114,26 @@ func _create_perk_card(perk: Dictionary, key_num: int) -> Control:
 	var name_lbl := Label.new()
 	name_lbl.text = String(perk["title"])
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UI_THEME.style_label(name_lbl, 16, accent)
+	UI_THEME.style_label(name_lbl, 16, UI_THEME.INK_PRIMARY)
 	vb.add_child(name_lbl)
+
+	var rule_div := ColorRect.new()
+	rule_div.custom_minimum_size = Vector2(0.0, 2.0)
+	rule_div.color = UI_THEME.RULED_LINE
+	vb.add_child(rule_div)
 
 	var desc_lbl := Label.new()
 	desc_lbl.text = String(perk["desc"])
 	desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	UI_THEME.style_label(desc_lbl, 11, Color(0.84, 0.87, 0.92, 1.0))
+	UI_THEME.style_label(desc_lbl, 11, UI_THEME.INK_MUTED)
 	vb.add_child(desc_lbl)
 
 	var pick_btn := Button.new()
 	pick_btn.text = "PICK [%d]" % key_num
 	pick_btn.custom_minimum_size = Vector2(0, 40)
-	UI_THEME.style_button(pick_btn, accent, Color(1.0, 0.95, 0.72, 1.0), accent.darkened(0.2), UI_THEME.COL_INK_DARK, 13)
+	UI_THEME.style_button(pick_btn, UI_THEME.HIGHLIGHT_GOLD, accent.lightened(0.18), accent.darkened(0.15), UI_THEME.INK_PRIMARY, 13, UI_THEME.INK_PRIMARY)
 	pick_btn.pressed.connect(func() -> void: _choose_perk(pid))
 	vb.add_child(pick_btn)
 

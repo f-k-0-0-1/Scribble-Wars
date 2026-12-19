@@ -608,7 +608,14 @@ func _trigger_phase_2() -> void:
 	var scene := get_tree().current_scene
 	if scene != null:
 		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -48.0), "PHASE II: INK OVERDRIVE!", Color(1.0, 0.28, 0.22, 1.0), 20)
-		COMBAT_VFX.spawn_explosion_blast(scene, global_position, 160.0, Color(1.0, 0.25, 0.25, 0.9))
+		COMBAT_VFX.spawn_ink_burst_shockwave(scene, global_position, 220.0)
+	var player := _find_living_player()
+	if is_instance_valid(player):
+		var to_p := player.global_position - global_position
+		if to_p.length() < 220.0 and player.has_method("apply_external_impulse"):
+			player.call("apply_external_impulse", to_p.normalized() * 340.0)
+	apply_stagger(0.0)
+	_enter_recover(0.65)
 	call_deferred("_fire_radial_volley", 6, Vector2.RIGHT)
 	call_deferred("emit_signal", "boss_summon_requested", global_position)
 

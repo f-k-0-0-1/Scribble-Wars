@@ -58,7 +58,117 @@ const PERKS: Array[Dictionary] = [
 		"icon": "res://assets/PNG/Default (64px)/arrow_circle.png",
 		"color": Color(0.85, 0.58, 1.0, 1.0),
 	},
+	# --- Synergy Archetype 1: Ink Bleed ---
+	{
+		"id": "ink_blot_arrows",
+		"title": "INK BLOT ROUNDS",
+		"rarity": "Common",
+		"desc": "Ranged hits apply Ink Blot stacks (up to 5) on foes.",
+		"icon": "res://assets/PNG/other (128px)/item_gun.png",
+		"color": Color("#7B4AE2"),
+	},
+	{
+		"id": "ink_detonation",
+		"title": "BLOT DETONATION",
+		"rarity": "Rare",
+		"desc": "Melee finishers & Dash Strikes detonate Ink Blots in AoE.",
+		"icon": "res://assets/PNG/Double (128px)/Items/weapon_sword.png",
+		"color": Color("#7B4AE2"),
+	},
+	{
+		"id": "crimson_ink_plague",
+		"title": "CRIMSON PLAGUE",
+		"rarity": "Epic",
+		"desc": "Ink Blot blasts spread 2 stacks nearby & heal +2 HP.",
+		"icon": "res://assets/PNG/Double (128px)/Items/weapon_axe_double.png",
+		"color": Color("#D9383A"),
+	},
+	# --- Synergy Archetype 2: Parry Riposte ---
+	{
+		"id": "parry_shockwave",
+		"title": "AEGIS SHOCKWAVE",
+		"rarity": "Common",
+		"desc": "Successful Parry unleashes a counter-wave hitting nearby foes.",
+		"icon": "res://assets/PNG/Double (128px)/Items/shield_curved.png",
+		"color": Color("#2D6CDF"),
+	},
+	{
+		"id": "parry_instant_reload",
+		"title": "SNAP RELOAD",
+		"rarity": "Rare",
+		"desc": "Successful Parry instantly reloads guns with Overcharge.",
+		"icon": "res://assets/PNG/other (128px)/item_gun.png",
+		"color": Color("#2D6CDF"),
+	},
+	{
+		"id": "riposte_overload",
+		"title": "RIPOSTE OVERLOAD",
+		"rarity": "Epic",
+		"desc": "Counter Empower crits deal +65% dmg & restore +18 Stamina.",
+		"icon": "res://assets/PNG/Double (128px)/Items/shield_straight.png",
+		"color": Color("#7B4AE2"),
+	},
+	# --- Synergy Archetype 3: Hazard Master ---
+	{
+		"id": "hazard_3x_shards",
+		"title": "TRAP HARVESTER",
+		"rarity": "Common",
+		"desc": "Spike & Barrel kills drop 3x bonus Ink Shards.",
+		"icon": "res://assets/PNG/Double (128px)/chest.png",
+		"color": Color("#F4D03F"),
+	},
+	{
+		"id": "chain_barrel_blast",
+		"title": "CHAIN DETONATION",
+		"rarity": "Rare",
+		"desc": "Hazard kills trigger a secondary 120px ink explosion.",
+		"icon": "res://assets/PNG/Double (128px)/tiles_decorative.png",
+		"color": Color("#D9383A"),
+	},
+	{
+		"id": "heavy_shove",
+		"title": "TITAN SHOVE",
+		"rarity": "Epic",
+		"desc": "Dash-Attacks & finishers launch enemies 60% farther.",
+		"icon": "res://assets/PNG/Double (128px)/Items/weapon_spear.png",
+		"color": Color("#F4D03F"),
+	},
 ]
+
+const CURSED_DEALS: Array[Dictionary] = [
+	{
+		"id": "blood_ink",
+		"title": "BLOOD INK",
+		"desc": "+45% All Damage  |  -1 Max Heal Flask",
+		"upside": "+45% DMG",
+		"downside": "-1 FLASK",
+	},
+	{
+		"id": "paper_thin",
+		"title": "PAPER THIN",
+		"desc": "+35% Atk & Move Spd  |  +25% Dmg Taken",
+		"upside": "+35% SPD",
+		"downside": "+25% DMG TAKEN",
+	},
+	{
+		"id": "greed_stamp",
+		"title": "GREED STAMP",
+		"desc": "2x Gold & Shards  |  More Elites Spawn",
+		"upside": "2X LOOT",
+		"downside": "MORE ELITES",
+	},
+]
+
+
+static func pick_cursed_deal(owned_ids: Array) -> Dictionary:
+	var pool: Array[Dictionary] = []
+	for d in CURSED_DEALS:
+		if not owned_ids.has(d["id"]):
+			pool.append(d)
+	if pool.is_empty():
+		pool = CURSED_DEALS.duplicate()
+	pool.shuffle()
+	return pool[0]
 
 
 static func get_perk(perk_id: String) -> Dictionary:

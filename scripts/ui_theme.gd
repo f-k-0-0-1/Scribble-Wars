@@ -6,15 +6,27 @@ extends Object
 const FONT_MAIN: Font = preload("res://fonts/EightBitDragon-anqx.ttf")
 const BTN_BASE_STYLE: StyleBox = preload("res://resources/button_style.tres")
 
-const COL_INK_DARK := Color(0.11, 0.12, 0.16, 1.0)
+const PAPER_BG := Color("#E2E5E8")
+const PAPER_CARD := Color("#F4F1EA")
+const INK_PRIMARY := Color("#1C1E26")
+const INK_MUTED := Color("#555B6E")
+const RULED_LINE := Color("#A8C0D6")
+const RED_MARGIN := Color("#D9383A")
+const HIGHLIGHT_GOLD := Color("#F4D03F")
+const COBALT_INK := Color("#2D6CDF")
+const PURPLE_MARKER := Color("#7B4AE2")
+const HARD_SHADOW := Color(0.11, 0.12, 0.15, 0.85)
+
+# Legacy aliases preserved for existing callers
+const COL_INK_DARK := INK_PRIMARY
 const COL_PARCHMENT := Color(0.95, 0.93, 0.88, 0.97)
-const COL_PARCHMENT_CARD := Color(0.99, 0.98, 0.95, 0.96)
+const COL_PARCHMENT_CARD := PAPER_CARD
 const COL_SLATE_CARD := Color(0.13, 0.15, 0.20, 0.94)
-const COL_GOLD := Color(1.0, 0.82, 0.26, 1.0)
+const COL_GOLD := HIGHLIGHT_GOLD
 const COL_CYAN := Color(0.32, 0.92, 1.0, 1.0)
 const COL_EMERALD := Color(0.32, 0.90, 0.50, 1.0)
-const COL_CRIMSON := Color(0.94, 0.30, 0.32, 1.0)
-const COL_MUTED_TEXT := Color(0.32, 0.35, 0.41, 1.0)
+const COL_CRIMSON := RED_MARGIN
+const COL_MUTED_TEXT := INK_MUTED
 
 
 static func make_panel_style(
@@ -36,17 +48,18 @@ static func make_panel_style(
 	st.corner_radius_bottom_right = radius
 	st.corner_radius_bottom_left = radius
 	if shadow > 0:
-		st.shadow_color = Color(0.03, 0.04, 0.07, 0.36)
-		st.shadow_size = shadow
-		st.shadow_offset = Vector2(0.0, 4.0)
+		st.shadow_color = HARD_SHADOW
+		st.shadow_size = mini(shadow, 2)
+		st.shadow_offset = Vector2(3.0, 4.0)
 	return st
 
 
 static func make_button_style(
 	bg: Color,
-	border: Color = COL_INK_DARK,
+	border: Color = INK_PRIMARY,
 	border_w: int = 2,
-	radius: int = 8
+	radius: int = 8,
+	shadow: int = 1
 ) -> StyleBoxFlat:
 	var st := StyleBoxFlat.new()
 	st.bg_color = bg
@@ -59,7 +72,67 @@ static func make_button_style(
 	st.corner_radius_top_right = radius
 	st.corner_radius_bottom_right = radius
 	st.corner_radius_bottom_left = radius
+	if shadow > 0:
+		st.shadow_color = HARD_SHADOW
+		st.shadow_size = shadow
+		st.shadow_offset = Vector2(2.0, 3.0)
 	return st
+
+
+static func make_primary_button_style() -> StyleBoxFlat:
+	return make_button_style(HIGHLIGHT_GOLD, INK_PRIMARY, 3, 8, 1)
+
+
+static func make_secondary_button_style() -> StyleBoxFlat:
+	return make_button_style(PAPER_CARD, INK_PRIMARY, 2, 8, 1)
+
+
+static func make_danger_button_style() -> StyleBoxFlat:
+	return make_button_style(RED_MARGIN, INK_PRIMARY, 2, 8, 1)
+
+
+static func make_index_card_style(border_col: Color = INK_PRIMARY) -> StyleBoxFlat:
+	return make_panel_style(PAPER_CARD, border_col, 3, 10, 2)
+
+
+static func make_sticky_note_style() -> StyleBoxFlat:
+	return make_panel_style(Color(0.99, 0.92, 0.56, 0.98), INK_PRIMARY, 2, 6, 2)
+
+
+static func style_primary_button(btn: Button, font_size: int = 15) -> void:
+	style_button(
+		btn,
+		HIGHLIGHT_GOLD,
+		Color(0.99, 0.89, 0.42, 1.0),
+		Color(0.84, 0.68, 0.16, 1.0),
+		INK_PRIMARY,
+		font_size,
+		INK_PRIMARY
+	)
+
+
+static func style_secondary_button(btn: Button, font_size: int = 13) -> void:
+	style_button(
+		btn,
+		PAPER_CARD,
+		Color(0.99, 0.97, 0.92, 1.0),
+		Color(0.85, 0.82, 0.76, 1.0),
+		INK_PRIMARY,
+		font_size,
+		INK_PRIMARY
+	)
+
+
+static func style_danger_button(btn: Button, font_size: int = 13) -> void:
+	style_button(
+		btn,
+		RED_MARGIN,
+		Color(0.92, 0.30, 0.31, 1.0),
+		Color(0.70, 0.16, 0.18, 1.0),
+		Color.WHITE,
+		font_size,
+		INK_PRIMARY
+	)
 
 
 static func style_button(
@@ -88,7 +161,7 @@ static func style_button(
 	attach_button_juice(btn)
 
 
-static func attach_button_juice(btn: Button) -> void:
+static func attach_button_juice(btn: BaseButton) -> void:
 	if not is_instance_valid(btn) or btn.has_meta("_ui_juiced"):
 		return
 	btn.set_meta("_ui_juiced", true)
@@ -98,7 +171,7 @@ static func attach_button_juice(btn: Button) -> void:
 		btn.pivot_offset = btn.size * 0.5
 		var tw := btn.create_tween()
 		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		tw.tween_property(btn, "scale", Vector2(1.03, 1.03), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(btn, "scale", Vector2(1.03, 1.03), 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	)
 	btn.mouse_exited.connect(func() -> void:
 		if not btn.is_inside_tree():
@@ -106,15 +179,18 @@ static func attach_button_juice(btn: Button) -> void:
 		btn.pivot_offset = btn.size * 0.5
 		var tw := btn.create_tween()
 		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		tw.tween_property(btn, "scale", Vector2.ONE, 0.09)
+		tw.tween_property(btn, "scale", Vector2.ONE, 0.08)
 	)
 	btn.button_down.connect(func() -> void:
 		if btn.disabled or not btn.is_inside_tree():
 			return
 		btn.pivot_offset = btn.size * 0.5
+		var am := btn.get_node_or_null("/root/AudioManager")
+		if am != null and am.has_method("play_button_click"):
+			am.call("play_button_click")
 		var tw := btn.create_tween()
 		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		tw.tween_property(btn, "scale", Vector2(0.95, 0.95), 0.05)
+		tw.tween_property(btn, "scale", Vector2(0.94, 0.94), 0.04)
 	)
 	btn.button_up.connect(func() -> void:
 		if not btn.is_inside_tree():
@@ -122,8 +198,72 @@ static func attach_button_juice(btn: Button) -> void:
 		btn.pivot_offset = btn.size * 0.5
 		var tw := btn.create_tween()
 		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		tw.tween_property(btn, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(btn, "scale", Vector2(1.03, 1.03), 0.04).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(btn, "scale", Vector2.ONE, 0.04).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	)
+
+
+static func apply_safe_area_margins(control: Control, base_pad: int = 0) -> void:
+	if not is_instance_valid(control):
+		return
+	var left_pad := base_pad
+	var top_pad := base_pad
+	var right_pad := base_pad
+	var bottom_pad := base_pad
+
+	var win_size := DisplayServer.window_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	if win_size.x > 0 and win_size.y > 0 and safe.size.x > 0 and safe.size.y > 0:
+		var vp_size := control.get_viewport_rect().size
+		if vp_size.x <= 0.0 or vp_size.y <= 0.0:
+			vp_size = Vector2(1152.0, 648.0)
+		var sx := vp_size.x / float(win_size.x)
+		var sy := vp_size.y / float(win_size.y)
+		left_pad = maxi(left_pad, roundi(float(safe.position.x) * sx) + base_pad)
+		top_pad = maxi(top_pad, roundi(float(safe.position.y) * sy) + base_pad)
+		var raw_right := maxi(win_size.x - (safe.position.x + safe.size.x), 0)
+		var raw_bottom := maxi(win_size.y - (safe.position.y + safe.size.y), 0)
+		right_pad = maxi(right_pad, roundi(float(raw_right) * sx) + base_pad)
+		bottom_pad = maxi(bottom_pad, roundi(float(raw_bottom) * sy) + base_pad)
+
+	if control is MarginContainer:
+		control.add_theme_constant_override("margin_left", left_pad)
+		control.add_theme_constant_override("margin_top", top_pad)
+		control.add_theme_constant_override("margin_right", right_pad)
+		control.add_theme_constant_override("margin_bottom", bottom_pad)
+	else:
+		control.offset_left = float(left_pad)
+		control.offset_top = float(top_pad)
+		control.offset_right = -float(right_pad)
+		control.offset_bottom = -float(bottom_pad)
+
+
+static func configure_touch_scroll(scroll: ScrollContainer, deadzone: int = 20) -> void:
+	if not is_instance_valid(scroll):
+		return
+	scroll.scroll_deadzone = maxi(deadzone, 16)
+	scroll.follow_focus = false
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	apply_touch_scroll_filters(scroll)
+
+
+static func apply_touch_scroll_filters(root: Control) -> void:
+	if not is_instance_valid(root):
+		return
+	for ch in root.get_children():
+		if not (ch is Control):
+			continue
+		var ctrl := ch as Control
+		if ctrl is BaseButton:
+			var bb := ctrl as BaseButton
+			bb.mouse_filter = Control.MOUSE_FILTER_PASS
+			bb.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
+		elif ctrl is HSlider or ctrl is VSlider or ctrl is LineEdit:
+			ctrl.mouse_filter = Control.MOUSE_FILTER_PASS
+		elif not (ctrl is ScrollContainer):
+			ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		apply_touch_scroll_filters(ctrl)
 
 
 static func style_label(

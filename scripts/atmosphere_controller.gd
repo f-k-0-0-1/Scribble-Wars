@@ -17,6 +17,31 @@ func setup(dungeon_root: Node2D, level_num: int) -> void:
 
 	_setup_prop_glows(dungeon_root)
 	_setup_ambient_particles(dungeon_root)
+	apply_floor_biome(dungeon_root, level_num)
+
+
+func apply_floor_biome(dungeon_root: Node2D, floor_num: int) -> void:
+	if not is_instance_valid(dungeon_root):
+		return
+	var floor_layer := dungeon_root.get_node_or_null("Floor/TileMapLayer") as CanvasItem
+	var wall_layer := dungeon_root.get_node_or_null("Wall/TileMapLayer") as CanvasItem
+	var biome_idx := ((maxi(floor_num, 1) - 1) % 3) + 1
+	var floor_tint := Color.WHITE
+	var wall_tint := Color.WHITE
+	match biome_idx:
+		1:
+			floor_tint = Color(1.0, 1.0, 1.0, 1.0)
+			wall_tint = Color(0.98, 0.98, 1.0, 1.0)
+		2:
+			floor_tint = Color(0.90, 0.95, 1.02, 1.0) # Blueprint graph paper tint
+			wall_tint = Color(0.84, 0.90, 0.98, 1.0)
+		3:
+			floor_tint = Color(0.97, 0.92, 0.84, 1.0) # Aged parchment / ink sanctum
+			wall_tint = Color(0.88, 0.82, 0.76, 1.0)
+	if is_instance_valid(floor_layer):
+		floor_layer.modulate = floor_tint
+	if is_instance_valid(wall_layer):
+		wall_layer.modulate = wall_tint
 
 
 func set_particles_enabled(enabled: bool) -> void:

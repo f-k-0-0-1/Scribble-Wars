@@ -2,6 +2,7 @@ extends Node
 ## Persistent settings, run records, hero selection, and clear-grade calculator.
 
 const DEFAULT_SAVE_PATH := "user://save.cfg"
+const HUD_LAYOUT := preload("res://scripts/hud_layout_data.gd")
 
 var save_path: String = DEFAULT_SAVE_PATH
 
@@ -37,6 +38,16 @@ var stat_upgrades: Dictionary = {
 	"alchemist": 0,
 }
 var queued_run_boosts: Array[String] = []
+
+var discovered_enemies: Array[String] = []
+var total_parries: int = 0
+var total_hazard_kills: int = 0
+var total_boss_kills: int = 0
+var unlocked_milestones: Array[String] = []
+var daily_best_records: Dictionary = {}
+var hud_active_slot: int = 1
+var hud_grid_snap: bool = true
+var hud_slots: Dictionary = {}
 
 
 func _ready() -> void:
@@ -109,6 +120,37 @@ func load_data() -> void:
 			if not bs.is_empty() and not queued_run_boosts.has(bs):
 				queued_run_boosts.append(bs)
 
+	var saved_enemies: Variant = cfg.get_value("compendium", "discovered_enemies", [])
+	discovered_enemies.clear()
+	if saved_enemies is Array:
+		for eid in saved_enemies:
+			var s := String(eid)
+			if not s.is_empty() and not discovered_enemies.has(s):
+				discovered_enemies.append(s)
+	total_parries = maxi(int(cfg.get_value("compendium", "total_parries", 0)), 0)
+	total_hazard_kills = maxi(int(cfg.get_value("compendium", "total_hazard_kills", 0)), 0)
+	total_boss_kills = maxi(int(cfg.get_value("compendium", "total_boss_kills", 0)), 0)
+	var saved_ms: Variant = cfg.get_value("compendium", "unlocked_milestones", [])
+	unlocked_milestones.clear()
+	if saved_ms is Array:
+		for mid in saved_ms:
+			var ms := String(mid)
+			if not ms.is_empty() and not unlocked_milestones.has(ms):
+				unlocked_milestones.append(ms)
+	var saved_daily: Variant = cfg.get_value("daily", "best_records", {})
+	daily_best_records = saved_daily.duplicate() if saved_daily is Dictionary else {}
+
+	hud_active_slot = clampi(int(cfg.get_value("hud_customization", "active_slot", 1)), 1, 3)
+	hud_grid_snap = bool(cfg.get_value("hud_customization", "grid_snap", true))
+	var saved_slots: Variant = cfg.get_value("hud_customization", "slots", {})
+	hud_slots = {}
+	if saved_slots is Dictionary:
+		for sk in (saved_slots as Dictionary).keys():
+			var s_idx := clampi(int(sk), 1, 3)
+			var raw_l: Variant = (saved_slots as Dictionary)[sk]
+			if raw_l is Dictionary:
+				hud_slots[str(s_idx)] = HUD_LAYOUT.sanitize_layout(raw_l as Dictionary)
+
 
 func save_data() -> void:
 	var cfg := ConfigFile.new()
@@ -138,6 +180,16 @@ func save_data() -> void:
 	cfg.set_value("armory", "weapon_levels", weapon_levels)
 	cfg.set_value("armory", "stat_upgrades", stat_upgrades)
 	cfg.set_value("armory", "queued_run_boosts", queued_run_boosts)
+	cfg.set_value("compendium", "discovered_enemies", discovered_enemies)
+	cfg.set_value("compendium", "total_parries", total_parries)
+	cfg.set_value("compendium", "total_hazard_kills", total_hazard_kills)
+	cfg.set_value("compendium", "total_boss_kills", total_boss_kills)
+	cfg.set_value("compendium", "unlocked_milestones", unlocked_milestones)
+	cfg.set_value("daily", "best_records", daily_best_records)
+	cfg.set_value("hud_customization", "schema_version", 1)
+	cfg.set_value("hud_customization", "active_slot", hud_active_slot)
+	cfg.set_value("hud_customization", "grid_snap", hud_grid_snap)
+	cfg.set_value("hud_customization", "slots", hud_slots)
 	cfg.save(save_path)
 
 
@@ -456,7 +508,7 @@ func consume_run_boosts() -> Array[String]:
 
 
 func unlock_all_armory_dev() -> void:
-	for wid in ["sword", "spear", "pistol", "bow", "smg"]:
+	for wid in ["sword", "spear", "pistol", "bow", "smg", "axe"]:
 		if not unlocked_weapons.has(wid):
 			unlocked_weapons.append(wid)
 		weapon_levels[wid] = 5
@@ -474,4 +526,123 @@ func max_stats_dev() -> void:
 
 func set_shards_dev(amount: int) -> void:
 	total_shards = maxi(amount, 0)
+	save_data()
+
+
+func record_enemy_discovery(enemy_id: String) -> void:
+	var key := enemy_id.strip_edges().to_lower()
+	if key.is_empty() or discovered_enemies.has(key):
+		return
+	discovered_enemies.append(key)
+	save_data()
+
+
+func record_parry() -> void:
+	total_parries += 1
+	evaluate_milestones()
+	save_data()
+
+
+func record_hazard_kill(count: int = 1) -> void:
+	total_hazard_kills += maxi(count, 1)
+	evaluate_milestones()
+
+
+func record_boss_kill() -> void:
+	total_boss_kills += 1
+	evaluate_milestones()
+
+
+func get_milestone_catalog() -> Array[Dictionary]:
+	return [
+		{"id": "parry_15", "title": "AEGIS INITIATE", "desc": "Land 15 timed Parries", "cur": total_parries, "goal": 15, "reward_shards": 40},
+		{"id": "warlord_slayer", "title": "INK SLAYER", "desc": "Defeat The Ink Warlord", "cur": total_boss_kills, "goal": 1, "reward_shards": 75},
+		{"id": "hazard_25", "title": "TRAP ARCHITECT", "desc": "Score 25 Hazard Kills", "cur": total_hazard_kills, "goal": 25, "reward_shards": 50},
+		{"id": "endless_w6", "title": "ENDLESS CHALLENGER", "desc": "Reach Endless Wave 6", "cur": best_endless_wave, "goal": 6, "reward_shards": 65},
+		{"id": "kills_100", "title": "CENTURION", "desc": "Defeat 100 Enemies", "cur": total_kills, "goal": 100, "reward_shards": 60},
+		{"id": "wins_5", "title": "MASTER SCRIBBLER", "desc": "Win 5 Dungeon Runs", "cur": total_wins, "goal": 5, "reward_shards": 100},
+	]
+
+
+func evaluate_milestones() -> Array[String]:
+	var newly_unlocked: Array[String] = []
+	for m in get_milestone_catalog():
+		var mid := String(m["id"])
+		if unlocked_milestones.has(mid):
+			continue
+		if int(m["cur"]) >= int(m["goal"]):
+			unlocked_milestones.append(mid)
+			total_shards += int(m["reward_shards"])
+			newly_unlocked.append(String(m["title"]))
+	if not newly_unlocked.is_empty():
+		save_data()
+	return newly_unlocked
+
+
+func get_daily_seed_info() -> Dictionary:
+	var dt := Time.get_date_dict_from_system(true)
+	var y := int(dt.get("year", 2026))
+	var m := int(dt.get("month", 1))
+	var d := int(dt.get("day", 1))
+	var date_key := "%04d%02d%02d" % [y, m, d]
+	var seed_val := y * 10000 + m * 100 + d
+	var heroes := ["vanguard", "outlaw", "rogue"]
+	var diffs := ["normal", "hard", "nightmare"]
+	var hero_id := String(heroes[seed_val % heroes.size()])
+	var diff_id := String(diffs[(seed_val / 3) % diffs.size()])
+	var today_rec: Dictionary = daily_best_records.get(date_key, {})
+	return {
+		"date_key": date_key,
+		"seed": seed_val,
+		"hero_id": hero_id,
+		"difficulty": diff_id,
+		"best_rank": String(today_rec.get("rank", "-")),
+		"best_kills": int(today_rec.get("kills", 0)),
+	}
+
+
+func record_daily_result(rank: String, kills: int) -> void:
+	var info := get_daily_seed_info()
+	var date_key := String(info["date_key"])
+	var prev: Dictionary = daily_best_records.get(date_key, {})
+	var prev_rank := String(prev.get("rank", ""))
+	var rank_order := {"S": 4, "A": 3, "B": 2, "C": 1, "D": 0}
+	var better_rank := int(rank_order.get(rank, 0)) > int(rank_order.get(prev_rank, -1))
+	daily_best_records[date_key] = {
+		"rank": rank if (prev_rank.is_empty() or better_rank) else prev_rank,
+		"kills": maxi(kills, int(prev.get("kills", 0))),
+	}
+	save_data()
+
+
+func get_active_hud_slot() -> int:
+	return clampi(hud_active_slot, 1, 3)
+
+
+func set_active_hud_slot(slot: int) -> void:
+	hud_active_slot = clampi(slot, 1, 3)
+	save_data()
+
+
+func get_hud_grid_snap() -> bool:
+	return hud_grid_snap
+
+
+func set_hud_grid_snap(enabled: bool) -> void:
+	hud_grid_snap = enabled
+	save_data()
+
+
+func get_hud_layout(slot: int = -1) -> Dictionary:
+	var s_idx := clampi(slot if slot > 0 else hud_active_slot, 1, 3)
+	var key := str(s_idx)
+	if hud_slots.has(key) and hud_slots[key] is Dictionary:
+		return HUD_LAYOUT.sanitize_layout(hud_slots[key] as Dictionary)
+	return HUD_LAYOUT.get_preset("2_thumb")
+
+
+func save_hud_layout(slot: int, data: Dictionary) -> void:
+	var s_idx := clampi(slot, 1, 3)
+	hud_slots[str(s_idx)] = HUD_LAYOUT.sanitize_layout(data)
+	hud_active_slot = s_idx
 	save_data()

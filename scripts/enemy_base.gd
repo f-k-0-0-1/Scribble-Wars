@@ -42,6 +42,7 @@ var is_elite: bool = false
 var is_boss: bool = false
 var difficulty_scaled: bool = false
 var is_staggered: bool = false
+var ink_blot_stacks: int = 0
 var _elite_aura: Polygon2D = null
 var _elite_crown: Sprite2D = null
 var _stagger_timer: float = 0.0
@@ -258,7 +259,9 @@ func compute_incoming_damage(raw_amount: int, attacker: Node2D) -> Dictionary:
 		is_crit = true
 	if is_instance_valid(attacker) and attacker.has_method("consume_counter_empower"):
 		if bool(attacker.call("consume_counter_empower")):
-			final_dmg = roundi(float(final_dmg) * 1.4)
+			var sm_c := get_node_or_null("/root/SceneManager")
+			var riposte_mult := 1.85 if (sm_c != null and sm_c.has_method("has_run_perk") and bool(sm_c.call("has_run_perk", "riposte_overload"))) else 1.4
+			final_dmg = roundi(float(final_dmg) * riposte_mult)
 			is_crit = true
 	if is_inside_tree() and final_dmg > 0:
 		var mm := get_node_or_null("/root/ModMenu")
@@ -271,6 +274,45 @@ func compute_incoming_damage(raw_amount: int, attacker: Node2D) -> Dictionary:
 				if mult > 1.0:
 					is_crit = true
 	return {"damage": final_dmg, "is_crit": is_crit}
+
+
+func add_ink_blot(stacks: int = 1) -> void:
+	if is_dead or stacks <= 0:
+		return
+	ink_blot_stacks = clampi(ink_blot_stacks + stacks, 0, 5)
+	if is_instance_valid(body_sprite):
+		var t := float(ink_blot_stacks) / 5.0
+		body_sprite.modulate = Color(1.0 - 0.35 * t, 1.0 - 0.45 * t, 1.0, 1.0)
+
+
+func detonate_ink_blots(attacker: Node2D = null, spread: bool = false) -> int:
+	if is_dead or ink_blot_stacks <= 0:
+		return 0
+	var stacks := ink_blot_stacks
+	ink_blot_stacks = 0
+	if is_instance_valid(body_sprite):
+		body_sprite.modulate = Color.WHITE
+	var boom_dmg := 14 * stacks
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene != null:
+		COMBAT_VFX.spawn_explosion_blast(scene, global_position, 115.0, Color("#7B4AE2"))
+		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -34.0), "INK DETONATE x%d!" % stacks, Color("#7B4AE2"), 16)
+	var tree := get_tree()
+	if is_instance_valid(tree):
+		for cand in tree.get_nodes_in_group("enemy"):
+			if not is_instance_valid(cand) or not (cand is Node2D) or cand.is_queued_for_deletion():
+				continue
+			var en := cand as Node2D
+			if en.get("is_dead") == true:
+				continue
+			if en.global_position.distance_to(global_position) <= 120.0:
+				if en.has_method("take_damage"):
+					en.call("take_damage", boom_dmg, attacker)
+				if spread and en != self and en.has_method("add_ink_blot"):
+					en.call("add_ink_blot", 2)
+	if spread and is_instance_valid(attacker) and attacker.has_method("heal"):
+		attacker.call("heal", 2)
+	return boom_dmg
 
 
 func apply_stagger(duration: float = 1.1) -> void:
@@ -316,11 +358,15 @@ func _end_stagger() -> void:
 		_health_bar.modulate = Color.WHITE
 
 
-func show_telegraph_glint(color: Color = Color(1.0, 0.28, 0.2, 1.0), text: String = "!") -> void:
+func show_telegraph_glint(color: Color = Color("#D9383A"), text: String = "!") -> void:
 	var scene := get_tree().current_scene if is_inside_tree() else null
 	if scene != null:
-		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -28.0), text, color, 20)
-		COMBAT_VFX.spawn_hit_sparks(scene, global_position + Vector2(0.0, -18.0), Vector2.UP, color, 4, 0.22)
+		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -32.0), text, color, 20)
+		COMBAT_VFX.spawn_hit_sparks(scene, global_position + Vector2(0.0, -18.0), Vector2.UP, color, 5, 0.26)
+	if is_instance_valid(body_sprite):
+		var tw := create_tween()
+		body_sprite.modulate = Color("#D9383A").lightened(0.2)
+		tw.tween_property(body_sprite, "modulate", Color.WHITE, 0.24)
 
 
 func show_aim_telegraph(origin: Vector2, target_pos: Vector2, duration: float = 0.26, color: Color = Color(1.0, 0.22, 0.18, 0.78)) -> void:

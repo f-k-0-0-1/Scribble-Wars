@@ -32,6 +32,14 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/show_image=false
 
+[input_devices]
+
+pointing/emulate_mouse_from_touch=true
+
+[layer_names]
+
+2d_physics/layer_1="World_And_Combat"
+
 [input]
 
 up={

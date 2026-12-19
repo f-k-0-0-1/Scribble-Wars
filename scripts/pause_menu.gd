@@ -99,7 +99,7 @@ func _setup_extra_buttons() -> void:
 func _build_comfort_settings_view(panel: Control) -> void:
 	_settings_scroll = ScrollContainer.new()
 	_settings_scroll.name = "ComfortSettingsScroll"
-	_settings_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UI_THEME.configure_touch_scroll(_settings_scroll, 20)
 	_settings_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_settings_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_settings_scroll.custom_minimum_size = Vector2(380.0, 440.0)
@@ -178,13 +178,48 @@ func _build_comfort_settings_view(panel: Control) -> void:
 	UI_THEME.style_button(_btn_reset_hints, UI_THEME.COL_SLATE_CARD, Color(0.24, 0.28, 0.38, 1.0), Color(0.14, 0.16, 0.24, 1.0), UI_THEME.COL_CYAN, 13, UI_THEME.COL_CYAN)
 	svb.add_child(_btn_reset_hints)
 
+	var cust_btn := Button.new()
+	cust_btn.name = "CustomizeHudButton"
+	cust_btn.text = "CUSTOMIZE HUD LAYOUT"
+	cust_btn.custom_minimum_size = Vector2(0.0, 40.0)
+	cust_btn.focus_mode = Control.FOCUS_NONE
+	UI_THEME.style_primary_button(cust_btn, 13)
+	cust_btn.pressed.connect(_open_hud_customizer)
+	svb.add_child(cust_btn)
+
 	var back_btn := Button.new()
 	back_btn.text = "< BACK"
-	back_btn.custom_minimum_size = Vector2(0.0, 40.0)
+	back_btn.custom_minimum_size = Vector2(0.0, 48.0)
 	back_btn.focus_mode = Control.FOCUS_NONE
 	back_btn.pressed.connect(_close_comfort_settings)
 	UI_THEME.style_button(back_btn, UI_THEME.COL_EMERALD, Color(0.28, 0.80, 0.56, 1.0), Color(0.14, 0.58, 0.38, 1.0), Color.WHITE, 14)
 	svb.add_child(back_btn)
+	UI_THEME.apply_touch_scroll_filters(_settings_scroll)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and visible:
+		get_viewport().set_input_as_handled()
+		if is_instance_valid(_settings_scroll) and _settings_scroll.visible:
+			_close_comfort_settings()
+		else:
+			close_menu()
+
+
+func _open_hud_customizer() -> void:
+	var ps := load("res://scenes/hud_customizer_overlay.tscn") as PackedScene
+	if ps == null:
+		return
+	var overlay := ps.instantiate() as CanvasLayer
+	if overlay == null:
+		return
+	visible = false
+	get_tree().current_scene.add_child(overlay)
+	overlay.connect("closed", func(_saved: bool) -> void:
+		if is_instance_valid(self):
+			visible = true
+			get_tree().paused = true
+	)
 
 
 func _add_comfort_slider(parent: Control, label_text: String, min_v: float, max_v: float, step_v: float, on_change: Callable) -> Dictionary:
@@ -196,6 +231,7 @@ func _add_comfort_slider(parent: Control, label_text: String, min_v: float, max_
 	UI_THEME.style_label(lbl, 12, UI_THEME.COL_INK_DARK)
 	vb.add_child(lbl)
 	var sld := HSlider.new()
+	sld.custom_minimum_size = Vector2(0.0, 48.0)
 	sld.min_value = min_v
 	sld.max_value = max_v
 	sld.step = step_v
@@ -299,7 +335,7 @@ func _apply_ui_polish() -> void:
 		backdrop.color = Color(0.05, 0.07, 0.11, 0.65)
 	var panel := get_node_or_null("Backdrop/Panel") as PanelContainer
 	if panel != null:
-		panel.add_theme_stylebox_override("panel", UI_THEME.make_panel_style(UI_THEME.COL_PARCHMENT, UI_THEME.COL_INK_DARK, 4, 16, 12))
+		panel.add_theme_stylebox_override("panel", UI_THEME.make_index_card_style(UI_THEME.INK_PRIMARY))
 
 	var title := get_node_or_null("Backdrop/Panel/VBox/Title") as Label
 	if title != null:
@@ -402,6 +438,9 @@ func open_menu(pause_tree: bool = true) -> void:
 	visible = true
 	if pause_tree:
 		get_tree().paused = true
+	var js := get_tree().get_first_node_in_group("joystick")
+	if is_instance_valid(js) and js.has_method("reset_touch_state"):
+		js.call("reset_touch_state")
 	if is_instance_valid(_settings_scroll):
 		_settings_scroll.visible = false
 	if is_instance_valid(_main_vbox):

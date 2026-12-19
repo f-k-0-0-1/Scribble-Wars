@@ -44,7 +44,8 @@ func _build_ui() -> void:
 	_panel.offset_right = 280.0
 	_panel.offset_bottom = -52.0
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_theme_stylebox_override("panel", UI_THEME.make_panel_style(Color(0.08, 0.10, 0.15, 0.90), UI_THEME.COL_GOLD, 2, 10, 6))
+	_panel.add_theme_stylebox_override("panel", UI_THEME.make_sticky_note_style())
+	_panel.rotation_degrees = -1.5
 	_panel.visible = false
 	_hud_layer.add_child(_panel)
 
@@ -62,7 +63,7 @@ func _build_ui() -> void:
 	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UI_THEME.style_label(_label, 11, UI_THEME.COL_GOLD, UI_THEME.COL_INK_DARK, 3)
+	UI_THEME.style_label(_label, 11, UI_THEME.INK_PRIMARY)
 	m.add_child(_label)
 
 
@@ -130,7 +131,7 @@ func _show_hint(hint_id: String) -> void:
 		return
 	_active_hint_id = hint_id
 	_label.text = String(HINT_TEXT.get(hint_id, ""))
-	UI_THEME.style_label(_label, 11, UI_THEME.COL_GOLD, UI_THEME.COL_INK_DARK, 3)
+	UI_THEME.style_label(_label, 11, UI_THEME.INK_PRIMARY)
 	_panel.visible = true
 	UI_THEME.pop_in(_panel, 0.22)
 

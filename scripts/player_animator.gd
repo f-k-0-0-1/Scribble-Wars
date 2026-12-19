@@ -101,36 +101,45 @@ func _setup_micro_gauge() -> void:
 	_gauge_bg = Polygon2D.new()
 	_gauge_bg.name = "WeaponMicroGauge"
 	_gauge_bg.polygon = PackedVector2Array([
-		Vector2(-21.0, -3.5), Vector2(21.0, -3.5),
-		Vector2(21.0, 3.5), Vector2(-21.0, 3.5),
+		Vector2(-23.0, -4.5), Vector2(23.0, -4.5),
+		Vector2(23.0, 4.5), Vector2(-23.0, 4.5),
 	])
-	_gauge_bg.color = Color(0.08, 0.09, 0.12, 0.85)
-	_gauge_bg.position = Vector2(0.0, 46.0)
+	_gauge_bg.color = Color("#1C1E26")
+	_gauge_bg.position = Vector2(0.0, -56.0)
 	_gauge_bg.z_index = 120
 	_gauge_bg.visible = false
 	player.add_child(_gauge_bg)
 
+	var track := Polygon2D.new()
+	track.name = "Track"
+	track.polygon = PackedVector2Array([
+		Vector2(-21.0, -2.8), Vector2(21.0, -2.8),
+		Vector2(21.0, 2.8), Vector2(-21.0, 2.8),
+	])
+	track.color = Color("#F4F1EA")
+	_gauge_bg.add_child(track)
+
 	_gauge_sweet = Polygon2D.new()
 	_gauge_sweet.name = "SweetSpot"
-	# Active reload sweet-spot bracket [0.30 .. 0.72] mapped across [-19..+19]
-	var x0 := lerpf(-19.0, 19.0, 0.30)
-	var x1 := lerpf(-19.0, 19.0, 0.72)
+	# Active reload sweet-spot bracket [0.30 .. 0.72] mapped across [-20..+20] in COBALT_INK
+	var x0 := lerpf(-20.0, 20.0, 0.30)
+	var x1 := lerpf(-20.0, 20.0, 0.72)
 	_gauge_sweet.polygon = PackedVector2Array([
 		Vector2(x0, -2.5), Vector2(x1, -2.5),
 		Vector2(x1, 2.5), Vector2(x0, 2.5),
 	])
-	_gauge_sweet.color = Color(1.0, 0.84, 0.25, 0.42)
+	_gauge_sweet.color = Color(0.176, 0.424, 0.875, 0.58)
 	_gauge_sweet.visible = false
 	_gauge_bg.add_child(_gauge_sweet)
 
 	_gauge_fill = Polygon2D.new()
 	_gauge_fill.name = "Fill"
 	_gauge_fill.polygon = PackedVector2Array([
-		Vector2(0.0, -2.0), Vector2(1.0, -2.0),
-		Vector2(1.0, 2.0), Vector2(0.0, 2.0),
+		Vector2(0.0, -2.2), Vector2(1.0, -2.2),
+		Vector2(1.0, 2.2), Vector2(0.0, 2.2),
 	])
-	_gauge_fill.position = Vector2(-19.0, 0.0)
-	_gauge_fill.color = Color(0.45, 0.96, 0.62, 0.95)
+	_gauge_fill.position = Vector2(-20.0, 0.0)
+	_gauge_fill.color = Color("#2D6CDF")
 	_gauge_bg.add_child(_gauge_fill)
 
 
@@ -658,8 +667,9 @@ func _update_micro_gauge(right_item: Node2D, weapon_name: String, is_charging_bo
 		_gauge_bg.visible = true
 		if is_instance_valid(_gauge_sweet):
 			_gauge_sweet.visible = false
-		_gauge_fill.scale = Vector2(maxf(38.0 * ratio, 0.5), 1.0)
-		_gauge_fill.color = Color(1.0, 0.88, 0.25, 1.0) if is_full else Color(0.42, 0.96, 0.58, 0.95)
+		_gauge_bg.scale = Vector2.ONE * (1.0 + 0.08 * sin(float(Time.get_ticks_msec()) * 0.02)) if is_full else Vector2.ONE
+		_gauge_fill.scale = Vector2(maxf(40.0 * ratio, 0.5), 1.0)
+		_gauge_fill.color = Color("#F4D03F") if is_full else Color("#2D6CDF")
 	elif (weapon_name == "Pistol" or weapon_name == "SMG") and is_reloading_gun and is_instance_valid(right_item):
 		var reload_dur := maxf(float(right_item.get("reload_duration")), 0.2)
 		var atk_spd := maxf(float(player.get("_hero_atk_speed_mult")), 1.0)
@@ -669,10 +679,12 @@ func _update_micro_gauge(right_item: Node2D, weapon_name: String, is_charging_bo
 		_gauge_bg.visible = true
 		if is_instance_valid(_gauge_sweet):
 			_gauge_sweet.visible = true
-		_gauge_fill.scale = Vector2(maxf(38.0 * ratio, 0.5), 1.0)
-		_gauge_fill.color = Color(1.0, 0.90, 0.28, 1.0) if in_sweet else Color(0.88, 0.92, 0.98, 0.9)
+		_gauge_bg.scale = Vector2(1.06, 1.15) if in_sweet else Vector2.ONE
+		_gauge_fill.scale = Vector2(maxf(40.0 * ratio, 0.5), 1.0)
+		_gauge_fill.color = Color("#F4D03F") if in_sweet else Color("#555B6E")
 	else:
 		_gauge_bg.visible = false
+		_gauge_bg.scale = Vector2.ONE
 
 
 func _update_dead_pose(delta: float, body_sprite: Sprite2D, hat_sprite: Sprite2D) -> void:

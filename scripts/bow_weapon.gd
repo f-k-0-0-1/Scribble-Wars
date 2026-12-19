@@ -221,6 +221,10 @@ func fire_arrow() -> void:
 		if bool(sm.call("has_run_perk", "heavy_caliber")):
 			dmg *= 1.25
 
+	var is_wake := is_power and WeaponCatalog.is_weapon_overclocked("bow", self)
+	if is_wake:
+		pierce += 1
+
 	var arrow := arrow_scene.instantiate()
 	if arrow == null:
 		return
@@ -228,6 +232,7 @@ func fire_arrow() -> void:
 	arrow.set("speed", spd)
 	arrow.set("pierce_count", pierce)
 	arrow.set("is_power_shot", is_power)
+	arrow.set("is_overclock_wake", is_wake)
 	target_parent.add_child(arrow)
 	if arrow.has_method("launch"):
 		arrow.call("launch", muzzle.global_position, aim_dir, wielder)

@@ -183,6 +183,7 @@ var attack_button_held: bool = false
 var max_flask_charges: int = 1
 var flask_charges: int = 1
 var flask_heal_amount: int = 35
+var ink_burst_charge: float = 0.0
 var _base_captured: bool = false
 var _base_max_health: int = 100
 var _base_max_stamina: float = 100.0
@@ -229,6 +230,7 @@ signal stamina_changed(current_stamina: float, max_stamina: float, is_guard_brok
 signal dash_cooldown_changed(remaining: float, total: float)
 signal weapon_changed(weapon_name: String, weapon_icon: Texture2D, weapon_index: int, weapon_count: int)
 signal flask_changed(current_charges: int, max_charges: int, heal_amount: int)
+signal ink_burst_changed(charge: float, is_ready: bool)
 signal player_died()
 
 
@@ -402,7 +404,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key_event.keycode == KEY_H and key_event.pressed:
 			use_heal_flask()
 			return
-		if key_event.pressed and key_event.keycode >= KEY_1 and key_event.keycode <= KEY_5:
+		if key_event.keycode == KEY_F and key_event.pressed:
+			trigger_ink_burst()
+			return
+		if key_event.pressed and key_event.keycode >= KEY_1 and key_event.keycode <= KEY_6:
 			var idx := int(key_event.keycode - KEY_1)
 			if idx < weapon_loadout.size() and idx != current_weapon_index:
 				if not (
@@ -490,8 +495,14 @@ func _connect_joystick_signals() -> void:
 				"swap_pressed",
 				swap_callback
 			)
+	if joystick_node.has_signal("ink_burst_pressed"):
+		var burst_cb := Callable(self, "trigger_ink_burst")
+		if not joystick_node.is_connected("ink_burst_pressed", burst_cb):
+			joystick_node.connect("ink_burst_pressed", burst_cb)
 
 	_sync_joystick_weapon_visual()
+	if joystick_node.has_method("set_ink_burst_state"):
+		joystick_node.call("set_ink_burst_state", ink_burst_charge, ink_burst_charge >= 100.0)
 
 
 func _on_joystick_moved(direction: Vector2) -> void:
@@ -1505,6 +1516,10 @@ func take_damage(
 	if is_invulnerable and not bypass_invulnerability:
 		return false
 
+	var sm_t := get_node_or_null("/root/SceneManager")
+	if sm_t != null and sm_t.has_method("has_run_perk") and bool(sm_t.call("has_run_perk", "paper_thin")):
+		amount = maxi(roundi(float(amount) * 1.25), 1)
+
 	current_health = maxi(current_health - amount, 0)
 
 	health_changed.emit(current_health, max_health)
@@ -1911,6 +1926,18 @@ func _apply_hero_and_run_perks() -> void:
 		if bool(sm.call("has_run_perk", "battle_haste")):
 			base_move_speed *= 1.15
 			_hero_atk_speed_mult *= 1.20
+		if bool(sm.call("has_run_perk", "blood_ink")):
+			max_flask_charges = maxi(max_flask_charges - 1, 0)
+			flask_charges = mini(flask_charges, max_flask_charges)
+			_hero_melee_dmg_mult *= 1.45
+			_hero_ranged_dmg_mult *= 1.45
+		if bool(sm.call("has_run_perk", "paper_thin")):
+			base_move_speed *= 1.35
+			_hero_atk_speed_mult *= 1.35
+	if sm != null and sm.run_state.has("cursed_dmg_mult"):
+		var c_m := float(sm.run_state.get("cursed_dmg_mult", 1.0))
+		_hero_melee_dmg_mult *= c_m
+		_hero_ranged_dmg_mult *= c_m
 
 	SPEED = base_move_speed
 
@@ -1958,6 +1985,80 @@ func grant_counter_empower(duration: float = 2.8) -> void:
 			scene.call("register_style_parry")
 		if scene.has_method("notify_hint_action"):
 			scene.call("notify_hint_action", "parry_counter")
+	var sm_p := get_node_or_null("/root/SceneManager")
+	if sm_p != null and sm_p.has_method("has_run_perk"):
+		if bool(sm_p.call("has_run_perk", "parry_shockwave")) and scene != null:
+			COMBAT_VFX.spawn_parry_ring(scene, global_position, facing_direction, Color("#2D6CDF"))
+			for en in get_tree().get_nodes_in_group("enemy"):
+				if is_instance_valid(en) and en is Node2D and en.get("is_dead") != true:
+					if (en as Node2D).global_position.distance_to(global_position) <= 165.0 and en.has_method("take_damage"):
+						en.call("take_damage", 38, self)
+		if bool(sm_p.call("has_run_perk", "parry_instant_reload")) and is_instance_valid(right_hand_item):
+			if right_hand_item.has_method("_finish_reload"):
+				right_hand_item.call("_finish_reload", true)
+				_sync_weapon_badge()
+		if bool(sm_p.call("has_run_perk", "riposte_overload")):
+			restore_stamina(18.0)
+
+
+func add_ink_burst_charge(amount: float) -> void:
+	if is_dead or amount <= 0.0:
+		return
+	var prev_ready := ink_burst_charge >= 100.0
+	ink_burst_charge = clampf(ink_burst_charge + amount, 0.0, 100.0)
+	var now_ready := ink_burst_charge >= 100.0
+	ink_burst_changed.emit(ink_burst_charge, now_ready)
+	if is_instance_valid(joystick_node) and joystick_node.has_method("set_ink_burst_state"):
+		joystick_node.call("set_ink_burst_state", ink_burst_charge, now_ready)
+	if not prev_ready and now_ready and is_inside_tree():
+		var sc := get_tree().current_scene
+		if sc != null:
+			FLOATING_DAMAGE.spawn(sc, global_position + Vector2(0.0, -56.0), "INK BURST READY [F]!", Color("#F4D03F"), 16)
+		var am := get_node_or_null("/root/AudioManager")
+		if am != null and am.has_method("play_parry_chime"):
+			am.call("play_parry_chime")
+
+
+func trigger_ink_burst() -> bool:
+	if is_dead or ink_burst_charge < 100.0 or not is_inside_tree():
+		return false
+	ink_burst_charge = 0.0
+	ink_burst_changed.emit(0.0, false)
+	if is_instance_valid(joystick_node) and joystick_node.has_method("set_ink_burst_state"):
+		joystick_node.call("set_ink_burst_state", 0.0, false)
+	_start_invulnerability()
+
+	var scene := get_tree().current_scene
+	var radius := 265.0
+	if scene != null:
+		COMBAT_VFX.spawn_ink_burst_shockwave(scene, global_position, radius)
+		FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -52.0), "INK BURST!", Color("#F4D03F"), 20)
+
+	# Clear nearby enemy projectiles
+	for grp in ["enemy_bullets", "arrows"]:
+		for proj in get_tree().get_nodes_in_group(grp):
+			if is_instance_valid(proj) and proj is Node2D and not proj.is_queued_for_deletion():
+				if (proj as Node2D).global_position.distance_to(global_position) <= radius:
+					proj.queue_free()
+
+	# Damage, stagger, and knock back enemies in radius
+	var floor_num := maxi(int(SceneManager.run_state.get("floor", 1)), 1) if SceneManager != null else 1
+	var burst_dmg := roundi(float(55 + 25 * floor_num) * _hero_melee_dmg_mult)
+	for en in get_tree().get_nodes_in_group("enemy"):
+		if not is_instance_valid(en) or not (en is Node2D) or en.is_queued_for_deletion() or en.get("is_dead") == true:
+			continue
+		if (en as Node2D).global_position.distance_to(global_position) <= radius:
+			if en.has_method("apply_stagger"):
+				en.call("apply_stagger", 1.1)
+			if en.has_method("take_damage"):
+				en.call("take_damage", burst_dmg, self)
+
+	add_camera_shake(14.0)
+	trigger_camera_zoom_pulse(1.07, 0.25)
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("play_explosion_blast"):
+		am.call("play_explosion_blast", global_position)
+	return true
 
 
 func consume_counter_empower() -> bool:

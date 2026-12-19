@@ -4,6 +4,7 @@ extends Area2D
 
 const FLOATING_DAMAGE := preload("res://scripts/floating_damage.gd")
 const COMBAT_VFX := preload("res://scripts/combat_vfx.gd")
+const PERK_CATALOG := preload("res://scripts/perk_catalog.gd")
 const TABLE_TEX: Texture2D = preload("res://assets/PNG/Double (128px)/tiles_decorative.png")
 const HUD_FONT: Font = preload("res://fonts/EightBitDragon-anqx.ttf")
 const UI_THEME := preload("res://scripts/ui_theme.gd")
@@ -15,7 +16,10 @@ var _status_lbl: Label = null
 var _btn_heal: Button = null
 var _btn_dmg: Button = null
 var _btn_shard: Button = null
+var _btn_cursed: Button = null
 var _bought_dmg_count: int = 0
+var _bought_cursed: bool = false
+var _cursed_deal: Dictionary = {}
 
 
 func _ready() -> void:
@@ -76,9 +80,9 @@ func _setup_hud_bar() -> void:
 	_shop_bar.anchor_right = 0.5
 	_shop_bar.anchor_top = 1.0
 	_shop_bar.anchor_bottom = 1.0
-	_shop_bar.offset_left = -310.0
-	_shop_bar.offset_top = -124.0
-	_shop_bar.offset_right = 310.0
+	_shop_bar.offset_left = -380.0
+	_shop_bar.offset_top = -126.0
+	_shop_bar.offset_right = 380.0
 	_shop_bar.offset_bottom = -20.0
 
 	_shop_bar.add_theme_stylebox_override("panel", UI_THEME.make_panel_style(UI_THEME.COL_SLATE_CARD, UI_THEME.COL_GOLD, 3, 12, 8))
@@ -109,9 +113,15 @@ func _setup_hud_bar() -> void:
 	_btn_heal = _make_btn("[Z] ELIXIR\n+45HP & FLASK (30G)", func() -> void: buy_offer("heal"))
 	_btn_dmg = _make_btn("[X] WHETSTONE\n+18% DMG (50G)", func() -> void: buy_offer("damage"))
 	_btn_shard = _make_btn("[C] SHARDS\n+20 SHARDS (40G)", func() -> void: buy_offer("shards"))
+	var sm_d := get_node_or_null("/root/SceneManager")
+	var owned: Array = sm_d.call("get_run_perks") if sm_d != null and sm_d.has_method("get_run_perks") else []
+	_cursed_deal = PERK_CATALOG.pick_cursed_deal(owned)
+	_btn_cursed = _make_btn("[V] RED-INK: %s\n%s" % [String(_cursed_deal.get("title", "DEAL")), String(_cursed_deal.get("desc", ""))], func() -> void: buy_offer("cursed"))
+	UI_THEME.style_danger_button(_btn_cursed, 10)
 	hb.add_child(_btn_heal)
 	hb.add_child(_btn_dmg)
 	hb.add_child(_btn_shard)
+	hb.add_child(_btn_cursed)
 
 
 func _make_btn(txt: String, cb: Callable) -> Button:
@@ -135,6 +145,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			buy_offer("damage")
 		elif ke.keycode == KEY_C:
 			buy_offer("shards")
+		elif ke.keycode == KEY_V:
+			buy_offer("cursed")
 
 
 func _on_body_entered(body: Node2D) -> void:
@@ -165,6 +177,8 @@ func _refresh_bar() -> void:
 		_btn_dmg.disabled = gold < 50 or _bought_dmg_count >= 2
 	if is_instance_valid(_btn_shard):
 		_btn_shard.disabled = gold < 40
+	if is_instance_valid(_btn_cursed):
+		_btn_cursed.disabled = _bought_cursed
 
 
 func buy_offer(offer_id: String) -> bool:
@@ -198,6 +212,19 @@ func buy_offer(offer_id: String) -> bool:
 			if scene.has_method("add_run_shards"):
 				scene.call("add_run_shards", 20)
 			FLOATING_DAMAGE.spawn(scene, player.global_position + Vector2(0.0, -32.0), "+20 INK SHARDS!", Color(0.38, 0.96, 1.0, 1.0), 16)
+		"cursed":
+			if _bought_cursed or _cursed_deal.is_empty():
+				return false
+			_bought_cursed = true
+			var cid := String(_cursed_deal.get("id", ""))
+			var sm_c := get_node_or_null("/root/SceneManager")
+			if sm_c != null and sm_c.has_method("add_run_perk"):
+				sm_c.call("add_run_perk", cid)
+			if player.has_method("_apply_hero_and_run_perks"):
+				player.call("_apply_hero_and_run_perks")
+			if player.has_method("refresh_unlocked_weapons"):
+				player.call("refresh_unlocked_weapons")
+			FLOATING_DAMAGE.spawn(scene, player.global_position + Vector2(0.0, -36.0), "RED-INK PACT: %s!" % String(_cursed_deal.get("title", "")), UI_THEME.RED_MARGIN, 18)
 		_:
 			return false
 

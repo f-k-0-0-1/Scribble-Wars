@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ink_blotter_enemy.gd" id="1_ib"]
+
+[node name="InkBlotterEnemy" type="CharacterBody2D"]
+script = ExtResource("1_ib")

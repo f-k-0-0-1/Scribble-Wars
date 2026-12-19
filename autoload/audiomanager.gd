@@ -48,6 +48,16 @@ var player_hurt_player: AudioStreamPlayer
 var dash_whoosh_player: AudioStreamPlayer
 var combat_drums_player: AudioStreamPlayer
 var boss_stem_player: AudioStreamPlayer
+var _sfx_last_msec: Dictionary = {}
+
+
+func _can_play_sfx(key: String, min_gap_msec: int = 36) -> bool:
+	var now := Time.get_ticks_msec()
+	var prev := int(_sfx_last_msec.get(key, 0))
+	if now - prev < min_gap_msec:
+		return false
+	_sfx_last_msec[key] = now
+	return true
 var heartbeat_player: AudioStreamPlayer
 var flesh_impact_player: AudioStreamPlayer
 var armor_clang_player: AudioStreamPlayer
@@ -629,9 +639,9 @@ func play_arrow_swoosh() -> void:
 
 
 func play_gun_shot() -> void:
-	if gun_shot_player == null or gun_shot_player.stream == null:
+	if gun_shot_player == null or gun_shot_player.stream == null or not _can_play_sfx("gun", 38):
 		return
-	gun_shot_player.pitch_scale = randf_range(0.94, 1.08)
+	gun_shot_player.pitch_scale = randf_range(0.92, 1.08)
 	gun_shot_player.play()
 
 
@@ -670,8 +680,10 @@ func play_button_click() -> void:
 
 
 func play_enemy_hit(is_crit: bool = false) -> void:
+	if not _can_play_sfx("hit", 32):
+		return
 	if enemy_hit_player != null and enemy_hit_player.stream != null:
-		enemy_hit_player.pitch_scale = randf_range(1.18, 1.32) if is_crit else randf_range(0.9, 1.08)
+		enemy_hit_player.pitch_scale = randf_range(1.16, 1.30) if is_crit else randf_range(0.92, 1.08)
 		enemy_hit_player.play()
 	play_material_impact("flesh", is_crit)
 

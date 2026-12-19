@@ -176,6 +176,11 @@ func fire_bullet() -> void:
 		if bool(sm.call("has_run_perk", "heavy_caliber")):
 			dmg *= 1.25
 
+	var wid_gun := WeaponCatalog.id_from_item_name(item_name)
+	if WeaponCatalog.is_weapon_overclocked(wid_gun, self):
+		if (wid_gun == "pistol" and is_overcharged) or (wid_gun == "smg" and get("overdrive_mag") == true):
+			bounces = maxi(bounces, 1)
+
 	var bullet := bullet_scene.instantiate()
 	if bullet == null:
 		return

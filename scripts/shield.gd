@@ -89,6 +89,9 @@ func is_parry_window_active() -> bool:
 	var sm := get_node_or_null("/root/SceneManager")
 	if sm != null and sm.has_method("has_run_perk") and bool(sm.call("has_run_perk", "iron_parry")):
 		eff_window += 0.14
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene != null and scene.has_method("get_style_tier") and int(scene.call("get_style_tier")) >= 3:
+		eff_window += 0.08
 	var elapsed_sec := float(Time.get_ticks_msec() - _block_started_msec) / 1000.0
 	return elapsed_sec <= eff_window
 

@@ -11,8 +11,11 @@ const HUD_FONT: Font = preload("res://fonts/EightBitDragon-anqx.ttf")
 
 @export var gold_reward: int = 35
 @export var shard_reward: int = 12
+@export var mimic_chance: float = -1.0
 
 var is_opened: bool = false
+var _is_mimic: bool = false
+var _mimic_twitch_phase: float = 0.0
 var _sprite: Sprite2D = null
 var _label: Label = null
 
@@ -21,9 +24,26 @@ func _ready() -> void:
 	add_to_group("chests")
 	monitoring = true
 	monitorable = false
+	var floor_n := int(SceneManager.run_state.get("floor", 1)) if SceneManager != null else 1
+	var eff_chance := mimic_chance if mimic_chance >= 0.0 else (0.15 if floor_n >= 2 else 0.0)
+	_is_mimic = randf() < eff_chance
 	_setup_visuals()
 	if not body_entered.is_connected(_on_body_entered):
 		body_entered.connect(_on_body_entered)
+
+
+func _process(delta: float) -> void:
+	if is_opened or not _is_mimic or not is_instance_valid(_sprite):
+		return
+	_mimic_twitch_phase += delta * 14.0
+	var burst := sin(_mimic_twitch_phase * 0.25)
+	_sprite.rotation_degrees = sin(_mimic_twitch_phase) * (3.2 if burst > 0.6 else 0.0)
+
+
+func take_damage(_amount: int, attacker: Node2D = null) -> void:
+	if is_opened or not _is_mimic:
+		return
+	_awaken_mimic(attacker, true)
 
 
 func _setup_visuals() -> void:
@@ -57,6 +77,9 @@ func _on_body_entered(body: Node2D) -> void:
 
 func open_chest(opener: Node2D = null) -> void:
 	if is_opened:
+		return
+	if _is_mimic:
+		_awaken_mimic(opener, false)
 		return
 	is_opened = true
 	set_deferred("monitoring", false)
@@ -112,3 +135,34 @@ func _spawn_loot_deferred(scene: Node) -> void:
 	if heal_orb != null:
 		scene.add_child(heal_orb)
 		heal_orb.global_position = global_position + Vector2(0.0, -34.0)
+
+
+func _awaken_mimic(opener: Node2D, was_attacked_first: bool) -> void:
+	if is_opened:
+		return
+	is_opened = true
+	set_deferred("monitoring", false)
+	if is_instance_valid(_label):
+		_label.visible = false
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene == null:
+		return
+	FLOATING_DAMAGE.spawn(scene, global_position + Vector2(0.0, -32.0), "CHEST MIMIC!", Color("#D9383A"), 18)
+	COMBAT_VFX.spawn_hit_sparks(scene, global_position, Vector2.UP, Color("#D9383A"), 14, 0.7)
+	var mimic_scn := load("res://scenes/DualAxeEnemy.tscn") as PackedScene
+	if mimic_scn != null:
+		var mimic := mimic_scn.instantiate() as Node2D
+		if mimic != null:
+			mimic.scale = Vector2(0.5, 0.5)
+			mimic.set("patrol_enabled", false)
+			scene.call_deferred("add_child", mimic)
+			mimic.set_deferred("global_position", global_position)
+			if mimic.has_method("promote_to_elite"):
+				mimic.call_deferred("promote_to_elite")
+			if was_attacked_first and mimic.has_method("apply_stagger"):
+				mimic.call_deferred("apply_stagger", 1.5)
+			if scene.has_method("_register_enemy"):
+				scene.call_deferred("_register_enemy", mimic)
+	if is_instance_valid(opener) and not was_attacked_first and opener.has_method("take_damage"):
+		opener.call("take_damage", 10, self, false, true)
+	queue_free()

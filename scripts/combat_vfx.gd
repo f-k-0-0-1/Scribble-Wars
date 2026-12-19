@@ -338,3 +338,52 @@ static func spawn_explosion_blast(
 
 	spawn_hit_sparks(parent, world_pos, Vector2.UP, color, 14, 0.85)
 	spawn_hit_sparks(parent, world_pos, Vector2.LEFT, Color(1.0, 0.86, 0.35, 1.0), 8, 0.55)
+
+
+static func spawn_ink_burst_shockwave(
+	parent: Node,
+	world_pos: Vector2,
+	radius: float = 260.0
+) -> void:
+	if not is_instance_valid(parent) or not parent.is_inside_tree():
+		return
+
+	var outer_ring := Line2D.new()
+	outer_ring.top_level = true
+	outer_ring.global_position = world_pos
+	outer_ring.z_index = 152
+	outer_ring.width = 14.0
+	outer_ring.default_color = Color("#1C1E26")
+	outer_ring.closed = true
+	for i in range(32):
+		var a := float(i) / 32.0 * TAU
+		outer_ring.add_point(Vector2.RIGHT.rotated(a) * 20.0)
+	parent.add_child(outer_ring)
+
+	var inner_ring := Line2D.new()
+	inner_ring.top_level = true
+	inner_ring.global_position = world_pos
+	inner_ring.z_index = 153
+	inner_ring.width = 7.0
+	inner_ring.default_color = Color("#F4D03F")
+	inner_ring.closed = true
+	for i in range(28):
+		var a := float(i) / 28.0 * TAU
+		inner_ring.add_point(Vector2.RIGHT.rotated(a) * 14.0)
+	parent.add_child(inner_ring)
+
+	var target_scale := maxf(radius / 20.0, 3.0)
+	var tw := outer_ring.create_tween().set_parallel(true)
+	tw.tween_property(outer_ring, "scale", Vector2(target_scale, target_scale), 0.30).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	tw.tween_property(outer_ring, "width", 2.0, 0.30)
+	tw.tween_property(outer_ring, "default_color:a", 0.0, 0.30)
+	tw.chain().tween_callback(outer_ring.queue_free)
+
+	var tw2 := inner_ring.create_tween().set_parallel(true)
+	tw2.tween_property(inner_ring, "scale", Vector2(target_scale * 1.15, target_scale * 1.15), 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw2.tween_property(inner_ring, "width", 1.0, 0.26)
+	tw2.tween_property(inner_ring, "default_color:a", 0.0, 0.26)
+	tw2.chain().tween_callback(inner_ring.queue_free)
+
+	spawn_hit_sparks(parent, world_pos, Vector2.UP, Color("#1C1E26"), 18, 1.1)
+	spawn_hit_sparks(parent, world_pos, Vector2.RIGHT, Color("#F4D03F"), 14, 0.95)
