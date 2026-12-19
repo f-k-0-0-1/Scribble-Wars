@@ -12,6 +12,14 @@ const DUAL_AXE_SCENE: PackedScene = preload("res://scenes/DualAxeEnemy.tscn")
 const GUNNER_SCENE: PackedScene = preload("res://scenes/GunnerEnemy.tscn")
 const SHIELDBEARER_SCENE: PackedScene = preload("res://scenes/ShieldbearerEnemy.tscn")
 const INK_BLOTTER_SCENE: PackedScene = preload("res://scenes/InkBlotterEnemy.tscn")
+const BREAKABLE_PROP_SCENE: PackedScene = preload("res://scenes/breakable_prop.tscn")
+const INK_JAR_SCENE: PackedScene = preload("res://scenes/ink_jar_prop.tscn")
+const DASH_PAD_SCENE: PackedScene = preload("res://scenes/dash_pad_prop.tscn")
+const SPIKE_TRAP_SCENE: PackedScene = preload("res://scenes/spike_trap.tscn")
+const DOODLE_STAR_SCENE: PackedScene = preload("res://scenes/doodle_star_pickup.tscn")
+const INK_VIAL_SCENE: PackedScene = preload("res://scenes/ink_vial_pickup.tscn")
+const MAGNET_PICKUP_SCENE: PackedScene = preload("res://scenes/magnet_pickup.tscn")
+const SHIELD_SCRAP_SCENE: PackedScene = preload("res://scenes/shield_scrap_pickup.tscn")
 const HUD_FONT: Font = preload("res://fonts/EightBitDragon-anqx.ttf")
 const BUTTON_STYLE: StyleBox = preload("res://resources/button_style.tres")
 const FLOATING_DAMAGE := preload("res://scripts/floating_damage.gd")
@@ -38,6 +46,7 @@ func _exit_tree() -> void:
 
 @export_group("Level Progression")
 @export var endless_arena_mode: bool = false
+@export var daily_gauntlet_mode: bool = false
 @export var level_number: int = 1
 @export var total_levels: int = 3
 @export var level_title: String = "FLOOR 1: SUNKEN COURTYARD"
@@ -116,6 +125,11 @@ var _hp_fill_style: StyleBoxFlat = null
 var _atmosphere: Node2D = null
 var _minimap: Control = null
 var _perks_label: Label = null
+var _doodle_stars_collected: int = 0
+
+
+func add_doodle_star() -> void:
+	_doodle_stars_collected += 1
 
 
 func _ready() -> void:
@@ -128,28 +142,170 @@ func _ready() -> void:
 	_setup_minimap_hud()
 	_setup_tactical_barrels()
 	_setup_map_treasures_and_merchant()
+	if endless_arena_mode:
+		_setup_colosseum_props()
+	elif daily_gauntlet_mode:
+		_setup_daily_gauntlet_layout()
 	call_deferred("_connect_to_player")
 	if _offline_mode:
 		call_deferred("_init_offline_encounter")
 
 
-func _setup_map_treasures_and_merchant() -> void:
-	var chest_spots: Array[Vector2] = [
-		Vector2(224.0, 224.0),
-		Vector2(1480.0, 740.0),
-	]
-	if endless_arena_mode:
-		chest_spots = [Vector2(240.0, 1020.0), Vector2(1660.0, 240.0)]
-	elif level_number == 2:
-		chest_spots = [Vector2(256.0, 240.0), Vector2(1520.0, 260.0)]
-	elif level_number >= 3:
-		chest_spots = [Vector2(240.0, 240.0), Vector2(1540.0, 820.0)]
+func _spawn_cover_prop(pos: Vector2, variant: String) -> void:
+	if BREAKABLE_PROP_SCENE == null:
+		return
+	var p := BREAKABLE_PROP_SCENE.instantiate() as Node2D
+	if p == null:
+		return
+	p.set("cover_variant", variant)
+	var brk := get_node_or_null("Breakables")
+	(brk if brk != null else self).add_child(p)
+	p.global_position = _resolve_walkable_spawn(pos, 0.0, 26.0)
 
-	var props := get_node_or_null("Props")
-	if props != null:
-		for child in props.get_children():
-			if child is Node2D and child.name.contains("Chest"):
-				chest_spots.append((child as Node2D).global_position + Vector2(0.0, 44.0))
+
+func _spawn_ink_jar(pos: Vector2) -> void:
+	if INK_JAR_SCENE == null:
+		return
+	var jar := INK_JAR_SCENE.instantiate() as Node2D
+	if jar == null:
+		return
+	var brk := get_node_or_null("Breakables")
+	(brk if brk != null else self).add_child(jar)
+	jar.global_position = _resolve_walkable_spawn(pos, 0.0, 24.0)
+
+
+func _spawn_dash_pad(pos: Vector2, dir: Vector2) -> void:
+	if DASH_PAD_SCENE == null:
+		return
+	var pad := DASH_PAD_SCENE.instantiate() as Node2D
+	if pad == null:
+		return
+	pad.set("boost_direction", dir)
+	add_child(pad)
+	pad.global_position = _resolve_walkable_spawn(pos, 0.0, 24.0)
+
+
+func _spawn_collectable_at(pos: Vector2, kind_idx: int = -1) -> void:
+	var pool: Array[PackedScene] = [DOODLE_STAR_SCENE, INK_VIAL_SCENE, MAGNET_PICKUP_SCENE, SHIELD_SCRAP_SCENE]
+	var idx := kind_idx if (kind_idx >= 0 and kind_idx < pool.size()) else randi() % pool.size()
+	var sc := pool[idx]
+	if sc == null:
+		return
+	var item := sc.instantiate() as Node2D
+	if item != null:
+		add_child(item)
+		item.global_position = _resolve_walkable_spawn(pos, 0.0, 24.0)
+
+
+func _setup_colosseum_props() -> void:
+	# 4-Quadrant Sketchbook Colosseum: Central Showdown Ring pillars, Cover Groves, Hazard Kill-Zones
+	for p in [Vector2(800, 480), Vector2(1120, 480), Vector2(800, 800), Vector2(1120, 800)]:
+		_spawn_cover_prop(p, "pillar")
+	for p in [Vector2(420, 360), Vector2(480, 420), Vector2(1440, 860), Vector2(1500, 920)]:
+		_spawn_cover_prop(p, "barrels" if int(p.x) % 2 == 0 else "crate")
+	_spawn_ink_jar(Vector2(1400, 420))
+	_spawn_ink_jar(Vector2(520, 860))
+	_spawn_dash_pad(Vector2(620, 640), Vector2.RIGHT)
+	_spawn_dash_pad(Vector2(1300, 640), Vector2.LEFT)
+	# Non-colliding storytelling edge doodles
+	var env := get_node_or_null("Environment")
+	var edge_parent := env if env != null else self
+	var deco := [
+		{"tex": "res://assets/PNG/Double (128px)/floor_puddle.png", "pos": Vector2(960, 640), "mod": Color(0.25, 0.35, 0.65, 0.22), "sc": 1.6},
+		{"tex": "res://assets/PNG/Double (128px)/plants.png", "pos": Vector2(210, 180), "mod": Color(1, 1, 1, 0.75), "sc": 0.65},
+		{"tex": "res://assets/PNG/Double (128px)/plants.png", "pos": Vector2(1710, 1100), "mod": Color(1, 1, 1, 0.75), "sc": 0.65},
+		{"tex": "res://assets/PNG/other (128px)/item_pencil.png", "pos": Vector2(180, 1120), "mod": Color(0.95, 0.85, 0.35, 0.65), "sc": 0.55},
+	]
+	for d in deco:
+		var spr := Sprite2D.new()
+		spr.texture = load(String(d["tex"])) as Texture2D
+		spr.position = d["pos"]
+		spr.modulate = d["mod"]
+		spr.scale = Vector2.ONE * float(d["sc"])
+		spr.z_index = -10
+		edge_parent.add_child(spr)
+
+
+func _setup_daily_gauntlet_layout() -> void:
+	var daily_seed := int(SceneManager.run_state.get("daily_seed", 20260101)) if SceneManager != null else 20260101
+	seed(daily_seed)
+	var layout_idx := posmod(daily_seed, 5)
+	var layout_names := ["THE CROSSROADS", "TWIN BRIDGES", "SPIRAL INKWELL", "PILLAR COURTYARD", "HAZARD GAUNTLET"]
+	level_title = "DAILY: %s" % layout_names[layout_idx]
+
+	# Graph-paper blueprint canvas tint
+	var floor_layer := get_node_or_null("Environment/FloorLayer") as CanvasItem
+	if is_instance_valid(floor_layer):
+		floor_layer.modulate = Color(0.92, 0.96, 1.04, 1.0)
+	var bg_rect := get_node_or_null("Environment/ColorRect") as ColorRect
+	if is_instance_valid(bg_rect):
+		bg_rect.color = Color("#EDF2F7")
+
+	match layout_idx:
+		0: # Crossroads
+			for p in [Vector2(760, 480), Vector2(1160, 480), Vector2(760, 800), Vector2(1160, 800)]:
+				_spawn_cover_prop(p, "barrels")
+			_spawn_ink_jar(Vector2(960, 640))
+			_spawn_collectable_at(Vector2(960, 500), 0)
+		1: # Twin Bridges
+			for x in [680, 960, 1240]:
+				_spawn_cover_prop(Vector2(x, 540), "crate")
+				_spawn_cover_prop(Vector2(x, 740), "crate")
+			_spawn_dash_pad(Vector2(540, 640), Vector2.RIGHT)
+			_spawn_dash_pad(Vector2(1380, 640), Vector2.LEFT)
+			_spawn_collectable_at(Vector2(960, 640), 0)
+		2: # Spiral Inkwell
+			for ang_i in range(6):
+				var a := float(ang_i) / 6.0 * TAU
+				_spawn_cover_prop(Vector2(960, 640) + Vector2.RIGHT.rotated(a) * 230.0, "pillar")
+			_spawn_ink_jar(Vector2(960, 520))
+			_spawn_ink_jar(Vector2(960, 760))
+			_spawn_collectable_at(Vector2(960, 640), 1)
+		3: # Pillar Courtyard
+			for x in [580, 840, 1080, 1340]:
+				_spawn_cover_prop(Vector2(x, 460), "pillar")
+				_spawn_cover_prop(Vector2(x, 820), "pillar")
+			_spawn_collectable_at(Vector2(480, 640), 0)
+			_spawn_collectable_at(Vector2(1440, 640), 3)
+		4: # Hazard Gauntlet
+			for p in [Vector2(700, 440), Vector2(1220, 440), Vector2(700, 840), Vector2(1220, 840)]:
+				_spawn_ink_jar(p)
+			_spawn_dash_pad(Vector2(960, 460), Vector2.DOWN)
+			_spawn_dash_pad(Vector2(960, 820), Vector2.UP)
+			_spawn_collectable_at(Vector2(960, 640), 2)
+
+
+func _get_marker_positions(group_name: String, clearance: float = 28.0) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if not is_inside_tree():
+		return out
+	for m in get_tree().get_nodes_in_group(group_name):
+		if is_instance_valid(m) and m is Node2D and not m.is_queued_for_deletion():
+			if not (m as Node2D).is_visible_in_tree():
+				continue
+			out.append(_resolve_walkable_spawn((m as Node2D).global_position, 0.0, clearance))
+	return out
+
+
+func _setup_map_treasures_and_merchant() -> void:
+	var chest_spots: Array[Vector2] = _get_marker_positions("ChestSpawn", 28.0)
+	if chest_spots.is_empty():
+		chest_spots = [
+			Vector2(224.0, 224.0),
+			Vector2(1480.0, 740.0),
+		]
+		if endless_arena_mode:
+			chest_spots = [Vector2(240.0, 1020.0), Vector2(1660.0, 240.0)]
+		elif level_number == 2:
+			chest_spots = [Vector2(256.0, 240.0), Vector2(1520.0, 260.0)]
+		elif level_number >= 3:
+			chest_spots = [Vector2(240.0, 240.0), Vector2(1540.0, 820.0)]
+
+		var props := get_node_or_null("Props")
+		if props != null:
+			for child in props.get_children():
+				if child is Node2D and child.name.contains("Chest"):
+					chest_spots.append((child as Node2D).global_position + Vector2(0.0, 44.0))
 
 	for i in range(mini(chest_spots.size(), 2)):
 		var chest := Area2D.new()
@@ -179,22 +335,23 @@ func _setup_tactical_barrels() -> void:
 	if parent_node == null:
 		parent_node = self
 
-	var barrel_positions: Array[Vector2] = []
-	if endless_arena_mode:
-		barrel_positions = [
-			Vector2(736.0, 480.0),
-			Vector2(1184.0, 480.0),
-			Vector2(736.0, 800.0),
-			Vector2(1184.0, 800.0),
-		]
-	else:
-		var traps_node := get_node_or_null("Traps")
-		if traps_node != null:
-			for child in traps_node.get_children():
-				if child is Node2D:
-					barrel_positions.append((child as Node2D).global_position + Vector2(88.0, 12.0))
-		if barrel_positions.size() < 2:
-			barrel_positions.append_array([Vector2(620.0, 680.0), Vector2(1040.0, 520.0)])
+	var barrel_positions: Array[Vector2] = _get_marker_positions("BarrelSpawn", 24.0)
+	if barrel_positions.is_empty():
+		if endless_arena_mode:
+			barrel_positions = [
+				Vector2(736.0, 480.0),
+				Vector2(1184.0, 480.0),
+				Vector2(736.0, 800.0),
+				Vector2(1184.0, 800.0),
+			]
+		else:
+			var traps_node := get_node_or_null("Traps")
+			if traps_node != null:
+				for child in traps_node.get_children():
+					if child is Node2D:
+						barrel_positions.append((child as Node2D).global_position + Vector2(88.0, 12.0))
+			if barrel_positions.size() < 2:
+				barrel_positions.append_array([Vector2(620.0, 680.0), Vector2(1040.0, 520.0)])
 
 	var count := mini(barrel_positions.size(), 4 if endless_arena_mode else 3)
 	for i in range(count):
@@ -1597,6 +1754,10 @@ func _restock_endless_arena() -> void:
 	var p := get_tree().get_first_node_in_group("player") as Node2D
 	if is_instance_valid(p) and p.has_method("refill_heal_flask"):
 		p.call("refill_heal_flask", 1)
+	var col_markers := _get_marker_positions("CollectableSpawn", 24.0)
+	if not col_markers.is_empty():
+		col_markers.shuffle()
+		_spawn_collectable_at(col_markers[0])
 
 
 func _get_endless_wave_roster(wave_number: int) -> Array[PackedScene]:
@@ -1733,7 +1894,8 @@ func _spawn_wave(wave_number: int) -> void:
 		if boss != null:
 			if endless_arena_mode:
 				boss.set("boss_title", "THE INK WARLORD • WAVE %d" % wave_number)
-			var desired_boss_pos := Vector2(960.0, 320.0) if endless_arena_mode else Vector2(1568.0, 672.0)
+			var boss_markers := _get_marker_positions("BossSpawn", 48.0)
+			var desired_boss_pos: Vector2 = boss_markers[0] if not boss_markers.is_empty() else (Vector2(960.0, 320.0) if endless_arena_mode else Vector2(1568.0, 672.0))
 			var safe_boss_pos := _resolve_walkable_spawn(desired_boss_pos, 220.0, 48.0)
 			boss.position = safe_boss_pos
 			container.add_child(boss)

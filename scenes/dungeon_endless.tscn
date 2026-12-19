@@ -587,4 +587,37 @@ position = Vector2(960, 992)
 [node name="Gate_West" type="Marker2D" parent="PortalSpawns" unique_id=1763983744]
 position = Vector2(352, 640)
 
+[node name="BossSpawn" type="Marker2D" parent="." groups=["BossSpawn"]]
+position = Vector2(960, 320)
+
+[node name="ChestSpawn_1" type="Marker2D" parent="." groups=["ChestSpawn"]]
+position = Vector2(240, 1020)
+
+[node name="ChestSpawn_2" type="Marker2D" parent="." groups=["ChestSpawn"]]
+position = Vector2(1660, 240)
+
+[node name="BarrelSpawn_1" type="Marker2D" parent="." groups=["BarrelSpawn"]]
+position = Vector2(736, 480)
+
+[node name="BarrelSpawn_2" type="Marker2D" parent="." groups=["BarrelSpawn"]]
+position = Vector2(1184, 480)
+
+[node name="BarrelSpawn_3" type="Marker2D" parent="." groups=["BarrelSpawn"]]
+position = Vector2(736, 800)
+
+[node name="BarrelSpawn_4" type="Marker2D" parent="." groups=["BarrelSpawn"]]
+position = Vector2(1184, 800)
+
+[node name="CollectableSpawn_1" type="Marker2D" parent="." groups=["CollectableSpawn"]]
+position = Vector2(460, 420)
+
+[node name="CollectableSpawn_2" type="Marker2D" parent="." groups=["CollectableSpawn"]]
+position = Vector2(1460, 420)
+
+[node name="CollectableSpawn_3" type="Marker2D" parent="." groups=["CollectableSpawn"]]
+position = Vector2(460, 860)
+
+[node name="CollectableSpawn_4" type="Marker2D" parent="." groups=["CollectableSpawn"]]
+position = Vector2(1460, 860)
+
 [connection signal="pressed" from="HUD/BackButton" to="." method="_on_back_button_pressed"]

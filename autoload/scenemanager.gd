@@ -7,6 +7,7 @@ const MAIN_MENU_PATH: String = "res://scenes/main_menu.tscn"
 const LOADING_SCREEN_PATH: String = "res://scenes/loading_screen.tscn"
 const FIRST_DUNGEON_PATH: String = "res://scenes/dungeon_01.tscn"
 const ENDLESS_ARENA_PATH: String = "res://scenes/dungeon_endless.tscn"
+const DAILY_DUNGEON_PATH: String = "res://scenes/dungeon_daily.tscn"
 const SERVER_LIST_PATH: String = "res://scenes/server_list.tscn"
 
 var target_level_path: String = ""
@@ -113,7 +114,7 @@ func start_new_game() -> void:
 	run_state["difficulty"] = _get_saved_difficulty()
 	run_state["endless_loop"] = 0
 	run_state["endless_mode"] = false
-	change_scene(FIRST_DUNGEON_PATH)
+	change_scene(DAILY_DUNGEON_PATH)
 
 
 func start_endless_game() -> void:
@@ -136,7 +137,7 @@ func start_daily_doodle_game() -> void:
 	run_state["difficulty"] = String(info.get("difficulty", "normal"))
 	run_state["endless_loop"] = 0
 	run_state["endless_mode"] = false
-	change_scene(FIRST_DUNGEON_PATH)
+	change_scene(DAILY_DUNGEON_PATH)
 
 func go_to_server_list() -> void:
 	change_scene(SERVER_LIST_PATH)

@@ -184,6 +184,8 @@ var max_flask_charges: int = 1
 var flask_charges: int = 1
 var flask_heal_amount: int = 35
 var ink_burst_charge: float = 0.0
+var _magnet_timer: float = 0.0
+var _shield_scrap_charges: int = 0
 var _base_captured: bool = false
 var _base_max_health: int = 100
 var _base_max_stamina: float = 100.0
@@ -326,6 +328,8 @@ func _process(delta: float) -> void:
 	_update_aim_indicators(delta)
 	if _dash_attack_window_timer > 0.0:
 		_dash_attack_window_timer = maxf(_dash_attack_window_timer - delta, 0.0)
+	if _magnet_timer > 0.0:
+		_magnet_timer = maxf(_magnet_timer - delta, 0.0)
 
 	if is_instance_valid(state_machine):
 		state_machine.update(delta)
@@ -1513,6 +1517,15 @@ func take_damage(
 	if _try_block_incoming_damage(attacker):
 		return false
 
+	if _shield_scrap_charges > 0:
+		_shield_scrap_charges -= 1
+		_start_invulnerability()
+		var sc_b := get_tree().current_scene if is_inside_tree() else null
+		if sc_b != null:
+			FLOATING_DAMAGE.spawn(sc_b, global_position + Vector2(0.0, -34.0), "AEGIS PAGE BLOCKED!", Color("#F4F1EA"), 15)
+			COMBAT_VFX.spawn_parry_ring(sc_b, global_position, facing_direction, Color("#F4F1EA"))
+		return false
+
 	if is_invulnerable and not bypass_invulnerability:
 		return false
 
@@ -1999,6 +2012,14 @@ func grant_counter_empower(duration: float = 2.8) -> void:
 				_sync_weapon_badge()
 		if bool(sm_p.call("has_run_perk", "riposte_overload")):
 			restore_stamina(18.0)
+
+
+func activate_magnet(duration: float = 8.0) -> void:
+	_magnet_timer = maxf(_magnet_timer, duration)
+
+
+func grant_shield_scrap() -> void:
+	_shield_scrap_charges = mini(_shield_scrap_charges + 1, 2)
 
 
 func add_ink_burst_charge(amount: float) -> void:

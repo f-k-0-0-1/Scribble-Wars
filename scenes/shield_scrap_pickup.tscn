@@ -1,0 +1,19 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/collectable_pickup.gd" id="1_cp"]
+[ext_resource type="Texture2D" path="res://assets/PNG/Double (128px)/Items/shield_curved.png" id="2_tex"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_cp"]
+radius = 24.0
+
+[node name="ShieldScrapPickup" type="Area2D"]
+script = ExtResource("1_cp")
+pickup_type = 3
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+modulate = Color(0.95686275, 0.94509804, 0.91764706, 1)
+scale = Vector2(0.45, 0.45)
+texture = ExtResource("2_tex")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_cp")

@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ink_jar_prop.gd" id="1_ij"]
+[ext_resource type="Texture2D" path="res://assets/PNG/Double (128px)/barrel.png" id="2_tex"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_ij"]
+radius = 22.0
+
+[node name="InkJarProp" type="StaticBody2D"]
+script = ExtResource("1_ij")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+modulate = Color(0.32, 0.48, 0.96, 1)
+scale = Vector2(0.45, 0.45)
+texture = ExtResource("2_tex")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_ij")

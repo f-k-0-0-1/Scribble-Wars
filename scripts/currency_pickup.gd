@@ -94,11 +94,14 @@ func _physics_process(delta: float) -> void:
 		return
 	var to_p := p.global_position - global_position
 	var dist := to_p.length()
+	var mag_active := p.get("_magnet_timer") != null and float(p.get("_magnet_timer")) > 0.0
+	var eff_rad := 3000.0 if mag_active else magnet_radius
+	var eff_spd := 720.0 if mag_active else magnet_speed
 	if dist <= 26.0:
 		_collect(p)
-	elif dist <= magnet_radius and dist > 0.001:
-		var pull := lerpf(0.45, 1.0, 1.0 - dist / magnet_radius)
-		global_position += (to_p / dist) * magnet_speed * pull * delta
+	elif dist <= eff_rad and dist > 0.001:
+		var pull := lerpf(0.45, 1.0, 1.0 - dist / eff_rad)
+		global_position += (to_p / dist) * eff_spd * pull * delta
 
 
 func _on_body_entered(body: Node2D) -> void:

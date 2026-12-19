@@ -8,6 +8,7 @@ const HEALTH_PICKUP_SCENE: PackedScene = preload("res://scenes/health_pickup.tsc
 @export var max_health: int = 30
 @export var drop_health_chance: float = 0.5
 @export var prop_texture: Texture2D
+@export_enum("crate", "barrels", "pillar") var cover_variant: String = "crate"
 
 var current_health: int = 30
 var is_broken: bool = false
@@ -17,6 +18,14 @@ var is_broken: bool = false
 
 func _ready() -> void:
 	add_to_group("breakable")
+	if prop_texture == null and is_instance_valid(sprite):
+		match cover_variant:
+			"barrels":
+				prop_texture = load("res://assets/PNG/Double (128px)/barrels.png") as Texture2D
+				max_health = maxi(max_health, 40)
+			"pillar":
+				prop_texture = load("res://assets/PNG/Double (128px)/wall_damaged.png") as Texture2D
+				max_health = maxi(max_health, 65)
 	current_health = maxi(max_health, 1)
 	if prop_texture != null and is_instance_valid(sprite):
 		sprite.texture = prop_texture
